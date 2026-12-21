@@ -84,6 +84,36 @@ export class Vehicle {
     }
   }
 
+  isBuriedInDirt(terrain: Terrain): boolean {
+    const surfaceY = terrain.getTerrainHeight(Math.round(this.x));
+    return surfaceY < this.y;
+  }
+
+  isSurroundedByDirt(terrain: Terrain): boolean {
+    if (!this.isBuriedInDirt(terrain)) return false;
+
+    const midY = this.y + this.height / 2;
+    const left = this.x - this.width / 2 - 1;
+    const right = this.x + this.width / 2 + 1;
+    return terrain.isSolid(left, midY) && terrain.isSolid(right, midY);
+  }
+
+  getSurfaceHeight(terrain: Terrain, atX: number = this.x): number {
+    const halfW = Math.floor(this.width / 2);
+    let totalY = 0;
+    let count = 0;
+
+    for (let dx = -halfW; dx <= halfW; dx++) {
+      const tx = Math.round(atX + dx);
+      if (tx >= 0 && tx < terrain.width) {
+        totalY += terrain.getTerrainHeight(tx);
+        count++;
+      }
+    }
+
+    return count > 0 ? totalY / count : terrain.height;
+  }
+
   // Calculate and update the tank tilt angle based on the terrain heights below its edges
   updateGroundAngle(terrain: Terrain) {
     if (this.destroyed || this.type === 'bunker') {
@@ -94,10 +124,8 @@ export class Vehicle {
     const halfW = Math.floor(this.width / 2);
     const x1 = this.x - halfW;
     const x2 = this.x + halfW;
-
-    const fromY = this.y + this.height;
-    const y1 = terrain.getSupportHeight(Math.round(x1), fromY);
-    const y2 = terrain.getSupportHeight(Math.round(x2), fromY);
+    const y1 = terrain.getTerrainHeight(Math.round(x1));
+    const y2 = terrain.getTerrainHeight(Math.round(x2));
 
     const dy = y2 - y1;
     const dx = this.width;
@@ -107,24 +135,11 @@ export class Vehicle {
     this.groundAngle = (angleRad * 180) / Math.PI;
   }
 
-  // Position the vehicle flat on top of the terrain at its current x-coordinate
+  // Position the vehicle on the terrain surface, unless dirt has buried it.
   snapToTerrain(terrain: Terrain) {
-    // Rest on the ground under the hull, not on dirt piled above the vehicle.
-    const halfW = Math.floor(this.width / 2);
-    const fromY = this.y + this.height;
-    let totalY = 0;
-    let count = 0;
-    
-    for (let dx = -halfW; dx <= halfW; dx++) {
-      const tx = Math.round(this.x + dx);
-      if (tx >= 0 && tx < terrain.width) {
-        totalY += terrain.getSupportHeight(tx, fromY);
-        count++;
-      }
+    if (!this.isBuriedInDirt(terrain)) {
+      this.y = this.getSurfaceHeight(terrain) - this.height;
     }
-    
-    const terrainY = count > 0 ? totalY / count : terrain.height;
-    this.y = terrainY - this.height;
 
     // Snapping also updates tilt angle
     this.updateGroundAngle(terrain);
@@ -138,14 +153,14 @@ export class Vehicle {
   // Moves the vehicle. Returns true if successfully moved.
   move(dir: -1 | 1, terrain: Terrain): boolean {
     if (this.destroyed || this.type === 'bunker' || this.fuel <= 0) return false;
+    if (this.isSurroundedByDirt(terrain)) return false;
 
     const targetX = this.x + dir * 2; // move 2 pixels at a time
     if (targetX < this.width / 2 || targetX > terrain.width - this.width / 2) return false;
 
-    // Check slope: height difference between target and current position
-    const fromY = this.y + this.height;
-    const currentH = terrain.getSupportHeight(Math.round(this.x), fromY);
-    const targetH = terrain.getSupportHeight(Math.round(targetX), fromY);
+    // Check slope against the visible surface so tanks climb hills instead of entering them.
+    const currentH = terrain.getTerrainHeight(Math.round(this.x));
+    const targetH = terrain.getTerrainHeight(Math.round(targetX));
     const dy = targetH - currentH;
 
     // Slope limit: slope <= 45 degrees.
@@ -158,8 +173,8 @@ export class Vehicle {
     const halfW = Math.floor(this.width / 2);
     const tx1 = targetX - halfW;
     const tx2 = targetX + halfW;
-    const ty1 = terrain.getSupportHeight(Math.round(tx1), fromY);
-    const ty2 = terrain.getSupportHeight(Math.round(tx2), fromY);
+    const ty1 = terrain.getTerrainHeight(Math.round(tx1));
+    const ty2 = terrain.getTerrainHeight(Math.round(tx2));
     const tAngleRad = Math.atan2(ty2 - ty1, this.width);
     const tAngleDeg = (tAngleRad * 180) / Math.PI;
     if (Math.abs(tAngleDeg) > 45) {

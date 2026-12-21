@@ -18,6 +18,11 @@ const replayIndicator = document.getElementById('replay-indicator') as HTMLDivEl
 const btnSkipReplay = document.getElementById('btn-skip-replay') as HTMLButtonElement;
 const shopScreen = document.getElementById('shop-screen') as HTMLDivElement;
 const matchOverScreen = document.getElementById('match-over-screen') as HTMLDivElement;
+const roundOverScreen = document.getElementById('round-over-screen') as HTMLDivElement;
+const roundOverTitle = document.getElementById('round-over-title') as HTMLHeadingElement;
+const roundOverMessage = document.getElementById('round-over-message') as HTMLParagraphElement;
+const btnContinueRound = document.getElementById('btn-continue-round') as HTMLButtonElement;
+const debugCheatsEnabled = import.meta.env.DEV || new URLSearchParams(window.location.search).has('debug');
 
 // Lobby Configuration
 const selectPlayers = document.getElementById('setup-players') as HTMLSelectElement;
@@ -54,6 +59,7 @@ const weaponDropdown = document.getElementById('weapon-dropdown') as HTMLDivElem
 
 const btnReplayLast = document.getElementById('btn-replay-last') as HTMLButtonElement;
 const btnSkipTurn = document.getElementById('btn-skip-turn') as HTMLButtonElement;
+const btnQuitMatch = document.getElementById('btn-quit-match') as HTMLButtonElement;
 const btnFire = document.getElementById('btn-fire') as HTMLButtonElement;
 
 // Placement Overlay details
@@ -159,6 +165,7 @@ gameInstance.onStateChange = (state: GameState) => {
   btnSkipReplay.classList.add('hidden');
   shopScreen.classList.add('hidden');
   matchOverScreen.classList.add('hidden');
+  roundOverScreen.classList.add('hidden');
   screenEffect.classList.remove('replay-active');
 
   // Trigger state-specific views
@@ -189,6 +196,16 @@ gameInstance.onStateChange = (state: GameState) => {
     replayIndicator.classList.remove('hidden');
     btnSkipReplay.classList.remove('hidden');
     screenEffect.classList.add('replay-active');
+  } else if (state === 'round-over') {
+    roundOverScreen.classList.remove('hidden');
+    const result = gameInstance.lastRoundResult;
+    roundOverTitle.innerText = result?.kind === 'draw' ? 'ROUND DRAW' : 'ROUND OVER';
+    roundOverMessage.innerText = result?.message || 'The round has ended.';
+    if (result?.kind === 'win' && result.winnerIndex !== null) {
+      roundOverTitle.style.color = gameInstance.players[result.winnerIndex].color;
+    } else {
+      roundOverTitle.style.color = '';
+    }
   } else if (state === 'shop') {
     shopScreen.classList.remove('hidden');
     buildShopUI();
@@ -208,9 +225,11 @@ function toggleHUDControlsEnabled(enabled: boolean) {
   btnWeaponSelect.disabled = !enabled;
   btnSkipTurn.disabled = !enabled;
   btnFire.disabled = !enabled;
+  btnQuitMatch.disabled = false;
   
   // Replay button only active during player turn
-  btnReplayLast.disabled = !enabled || !gameInstance.replayLastShotCache;
+  btnReplayLast.disabled = !enabled || (!gameInstance.replayLastShotCache && !gameInstance.lightningReplayCache?.post);
+  btnQuitMatch.disabled = false;
 }
 
 function syncHUDControlsFromActiveVehicle() {
@@ -327,8 +346,34 @@ sliderPower.addEventListener('input', () => {
 });
 
 // Fuel Tanks movements
-btnMoveLeft.addEventListener('mousedown', () => moveVehicle(-1));
-btnMoveRight.addEventListener('mousedown', () => moveVehicle(1));
+let holdMoveDir: -1 | 1 | 0 = 0;
+let holdMoveTimer: number | null = null;
+
+function startHoldMove(dir: -1 | 1) {
+  holdMoveDir = dir;
+  moveVehicle(dir);
+  if (holdMoveTimer !== null) {
+    window.clearInterval(holdMoveTimer);
+  }
+  holdMoveTimer = window.setInterval(() => {
+    if (holdMoveDir !== 0) {
+      moveVehicle(holdMoveDir);
+    }
+  }, 50);
+}
+
+function stopHoldMove() {
+  holdMoveDir = 0;
+  if (holdMoveTimer !== null) {
+    window.clearInterval(holdMoveTimer);
+    holdMoveTimer = null;
+  }
+}
+
+btnMoveLeft.addEventListener('pointerdown', () => startHoldMove(-1));
+btnMoveRight.addEventListener('pointerdown', () => startHoldMove(1));
+window.addEventListener('pointerup', stopHoldMove);
+window.addEventListener('pointercancel', stopHoldMove);
 
 function moveVehicle(dir: -1 | 1) {
   if (gameInstance.state !== 'play' || !gameInstance.activeVehicle) return;
@@ -402,6 +447,17 @@ btnStartGame.addEventListener('click', () => {
 // Return to lobby
 btnBackLobby.addEventListener('click', () => {
   audio.playSelect();
+  gameInstance.resetCampaign();
+});
+
+btnContinueRound.addEventListener('click', () => {
+  audio.playSelect();
+  gameInstance.continueAfterRoundResult();
+});
+
+btnQuitMatch.addEventListener('click', () => {
+  audio.playSelect();
+  stopHoldMove();
   gameInstance.resetCampaign();
 });
 
@@ -710,15 +766,15 @@ document.addEventListener('keydown', (e) => {
     case 'a':
     case 'A':
       // Move left (Tank only)
-      if (v.type === 'tank') {
-        moveVehicle(-1);
+      if (v.type === 'tank' && !e.repeat) {
+        startHoldMove(-1);
       }
       break;
     case 'd':
     case 'D':
       // Move right (Tank only)
-      if (v.type === 'tank') {
-        moveVehicle(1);
+      if (v.type === 'tank' && !e.repeat) {
+        startHoldMove(1);
       }
       break;
     case 'q':
@@ -755,6 +811,7 @@ document.addEventListener('keydown', (e) => {
       break;
     case 'g':
     case 'G':
+      if (!debugCheatsEnabled) break;
       // CHEAT / DEBUG MODE: Grant infinite cash, weapons
       audio.playBuy();
       const currentActivePlayer = gameInstance.players[v.playerIndex];
@@ -769,6 +826,12 @@ document.addEventListener('keydown', (e) => {
       // Floating indicator
       gameInstance.particles.spawnText(v.x, v.y - 30, 'DEBUG CODES UNLOCKED', '#39ff14');
       break;
+  }
+});
+
+document.addEventListener('keyup', (e) => {
+  if (['a', 'A', 'd', 'D'].includes(e.key)) {
+    stopHoldMove();
   }
 });
 
@@ -881,10 +944,8 @@ function gameTick(time: number) {
     drawWindSock(windSockCanvas, gameInstance.wind);
   }
 
-  // 2. Refresh Terrain Canvas if it shifted
-  if (gameInstance.isTerrainFalling || gameInstance.state === 'placement' || gameInstance.state === 'replay') {
-    renderer.updateTerrainCanvas();
-  }
+  // Keep the destructible terrain bitmap in sync every frame.
+  renderer.updateTerrainCanvas();
 
   // 3. Render frame
   renderer.render(mouseX);

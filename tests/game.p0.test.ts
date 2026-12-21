@@ -94,6 +94,8 @@ describe('P0 match rules', () => {
     game.totalRoundsSetting = 2;
 
     game.finalizeRound(new Set([0]));
+    expect(game.state).toBe('round-over');
+    game.continueAfterRoundResult();
 
     expect(game.state).toBe('match-over');
   });

@@ -44,8 +44,12 @@ export class Camera {
     this.targetZoom = zoom;
   }
 
-  // Trigger camera shake on explosions
+  // Trigger camera shake on explosions. Passing 0 clears leftover shake.
   shake(intensity: number) {
+    if (intensity <= 0) {
+      this.shakeIntensity = 0;
+      return;
+    }
     this.shakeIntensity = Math.min(this.shakeIntensity + intensity, 25);
   }
 

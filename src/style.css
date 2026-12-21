@@ -780,6 +780,10 @@ p {
   text-shadow: 0 0 10px currentColor;
 }
 
+#round-over-screen h1 {
+  margin-bottom: 12px;
+}
+
 /* Generic hidden class to respect element visibility */
 .hidden {
   display: none !important;

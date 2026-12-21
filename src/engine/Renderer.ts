@@ -151,7 +151,8 @@ export class Renderer {
 
   // Draw active lightning strike
   drawLightning() {
-    if (this.game.state !== 'lightning' || this.game.lightningPoints.length < 2) return;
+    const showingStorm = this.game.state === 'lightning' || (this.game.state === 'replay' && this.game.isWeatherReplay);
+    if (!showingStorm || this.game.lightningPoints.length < 2) return;
 
     this.ctx.save();
     
