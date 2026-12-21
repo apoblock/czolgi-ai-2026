@@ -60,6 +60,7 @@ describe('cluster bomb', () => {
     game.placementTypeSetting = 'random';
     game.initLobbyPlayers();
     game.startCampaign();
+    game.closeShopAndStart();
 
     vi.spyOn(Math, 'random').mockReturnValue(0);
 

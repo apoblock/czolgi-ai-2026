@@ -82,6 +82,7 @@ describe('tank crater settling', () => {
     game.placementTypeSetting = 'random';
     game.initLobbyPlayers();
     game.startCampaign();
+    game.closeShopAndStart();
 
     const terrain = makeSlopeTerrain();
     terrain.destroyCircle(118, terrain.getTerrainHeight(118), 16);

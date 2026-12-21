@@ -181,9 +181,10 @@ export class Game {
   // Start campaign series
   startCampaign() {
     this.currentRound = 1;
-    this.state = 'placement';
+    this.vehicles = [];
+    this.state = 'shop';
     this.onStateChange(this.state);
-    this.startRound();
+    this.onUIUpdate();
   }
 
   // Setup round
@@ -1532,6 +1533,12 @@ export class Game {
 
   // Complete intermission and proceed
   closeShopAndStart() {
+    // Opening shop happens before round 1, so the first close starts that round.
+    if (this.vehicles.length === 0) {
+      this.startRound();
+      return;
+    }
+
     this.currentRound++;
     
     // Clear weapons bought in this shop into playerStock.

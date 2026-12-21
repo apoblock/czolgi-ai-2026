@@ -68,6 +68,7 @@ const placementUnitName = document.getElementById('placement-unit-name') as HTML
 const placementIndex = document.getElementById('placement-index') as HTMLSpanElement;
 
 // Shop / Intermission Details
+const shopHeading = document.getElementById('shop-heading') as HTMLHeadingElement;
 const shopScoreboard = document.getElementById('shop-scoreboard') as HTMLDivElement;
 const shopPlayersHeader = document.getElementById('shop-players-header') as HTMLDivElement;
 const shopItemsGrid = document.getElementById('shop-items-grid') as HTMLDivElement;
@@ -505,6 +506,8 @@ gameInstance.onUIUpdate = () => {
 // --- INTERMISSION SHOP ---
 function buildShopUI() {
   shopActiveBuyerIdx = 0;
+  const openingShop = gameInstance.vehicles.length === 0;
+  shopHeading.innerText = openingShop ? 'GEAR UP' : 'ROUND OVER';
   
   // Render scoreboard
   shopScoreboard.innerHTML = `
@@ -571,7 +574,7 @@ function buildShopTabs() {
 
   // Change next button text based on buyer
   if (shopActiveBuyerIdx === gameInstance.players.length - 1) {
-    btnNextRound.innerText = 'Ready for Next Round';
+    btnNextRound.innerText = gameInstance.vehicles.length === 0 ? 'Start Round' : 'Ready for Next Round';
   } else {
     btnNextRound.innerText = 'Next Buyer';
   }

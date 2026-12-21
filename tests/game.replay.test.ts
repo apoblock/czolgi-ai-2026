@@ -53,6 +53,7 @@ function startMatch(game: Game) {
   game.lightningChance = 0;
   game.initLobbyPlayers();
   game.startCampaign();
+  game.closeShopAndStart();
 }
 
 function settle(game: Game) {

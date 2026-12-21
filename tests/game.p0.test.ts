@@ -12,6 +12,7 @@ function startHotseatMatch(game: Game) {
   game.playerWeaponsStock[0].heavy = 2;
   game.playerWeaponsStock[1].heavy = 2;
   game.startCampaign();
+  game.closeShopAndStart();
 }
 
 describe('P0 match rules', () => {
@@ -55,6 +56,29 @@ describe('P0 match rules', () => {
       }
       resume() {}
     });
+  });
+
+  it('opens the shop before round 1 so players can gear up', () => {
+    const game = new Game();
+    game.numPlayersSetting = 2;
+    game.vehiclesPerPlayerSetting = 2;
+    game.totalRoundsSetting = 2;
+    game.placementTypeSetting = 'random';
+    game.initLobbyPlayers();
+    game.startCampaign();
+
+    expect(game.state).toBe('shop');
+    expect(game.currentRound).toBe(1);
+    expect(game.vehicles).toHaveLength(0);
+
+    game.players[0].money -= 1200;
+    game.playerWeaponsStock[0].heavy += 1;
+    game.closeShopAndStart();
+
+    expect(game.state).toBe('play');
+    expect(game.currentRound).toBe(1);
+    expect(game.playerWeaponsStock[0].heavy).toBe(1);
+    expect(game.vehicles[0].weapons.heavy).toBe(1);
   });
 
   it('shares one weapon stock across a player\'s vehicles', () => {

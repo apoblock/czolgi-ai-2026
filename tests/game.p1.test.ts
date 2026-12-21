@@ -53,6 +53,7 @@ function startMatch(game: Game, vehiclesPerPlayer = 2) {
   game.placementTypeSetting = 'random';
   game.initLobbyPlayers();
   game.startCampaign();
+  game.closeShopAndStart();
 }
 
 describe('P1 match rules', () => {
@@ -97,6 +98,7 @@ describe('P1 match rules', () => {
     game.placementTypeSetting = 'manual';
     game.initLobbyPlayers();
     game.startCampaign();
+    game.closeShopAndStart();
 
     game.placeVehicleManual(400);
     expect(game.vehicles).toHaveLength(1);
