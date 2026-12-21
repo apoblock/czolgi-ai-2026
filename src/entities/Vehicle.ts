@@ -257,9 +257,12 @@ export class Vehicle {
   }
 
   // Get start coordinates of missile shot (muzzle of the cannon in global coordinates)
-  getCannonMuzzle(): { x: number; y: number; vx: number; vy: number } {
-    const relAngleRad = (this.cannonAngle * Math.PI) / 180;
-    const groundAngleRad = (this.groundAngle * Math.PI) / 180;
+  getCannonMuzzle(
+    cannonAngle: number = this.cannonAngle,
+    groundAngle: number = this.groundAngle
+  ): { x: number; y: number; vx: number; vy: number } {
+    const relAngleRad = (cannonAngle * Math.PI) / 180;
+    const groundAngleRad = (groundAngle * Math.PI) / 180;
 
     // Cannon base in local coordinates relative to pivot: (0, -this.height / 2)
     const lx = 0;

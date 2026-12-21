@@ -28,9 +28,11 @@ export class Renderer {
 
   // Sync offscreen canvas with current terrain grid
   updateTerrainCanvas() {
+    if (!this.game.terrain.dirty) return;
     const data = new Uint32Array(this.terrainImgData.data.buffer);
     data.set(this.game.terrain.grid);
     this.offscreenCtx.putImageData(this.terrainImgData, 0, 0);
+    this.game.terrain.dirty = false;
   }
 
   // Draw background vector grid

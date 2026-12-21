@@ -314,22 +314,7 @@ export class Game {
     const player = this.players[currentPlacement.playerIndex];
 
     const id = `p${player.index}v${currentPlacement.vehicleIndex}`;
-    const vehicle = new Vehicle(
-      id,
-      player.index,
-      player.name,
-      player.color,
-      currentPlacement.vehicleType,
-      clickX
-    );
-    
-    this.bindVehicleWeapons(vehicle);
-
-    if (vehicle.type === 'bunker') {
-      this.terrain.flatten(vehicle.x, vehicle.width);
-    }
-    vehicle.snapToTerrain(this.terrain);
-    this.vehicles.push(vehicle);
+    this.spawnPlacedVehicle(id, player, currentPlacement.vehicleType, clickX);
 
     audio.playBuy();
 
@@ -387,15 +372,7 @@ export class Game {
 
         const type: VehicleType = this.vehicleTypeForSlot(v);
         const player = this.players[p];
-        const id = `p${player.index}v${v}`;
-        const vehicle = new Vehicle(id, player.index, player.name, player.color, type, rx);
-        
-        this.bindVehicleWeapons(vehicle);
-        if (type === 'bunker') {
-          this.terrain.flatten(vehicle.x, vehicle.width);
-        }
-        vehicle.snapToTerrain(this.terrain);
-        this.vehicles.push(vehicle);
+        this.spawnPlacedVehicle(`p${player.index}v${v}`, player, type, rx);
       }
     }
   }
@@ -419,6 +396,17 @@ export class Game {
 
   bindVehicleWeapons(vehicle: Vehicle) {
     vehicle.weapons = this.playerWeaponsStock[vehicle.playerIndex];
+  }
+
+  spawnPlacedVehicle(id: string, player: Player, type: VehicleType, x: number) {
+    const vehicle = new Vehicle(id, player.index, player.name, player.color, type, x);
+    this.bindVehicleWeapons(vehicle);
+    if (type === 'bunker') {
+      this.terrain.flatten(vehicle.x, vehicle.width);
+    }
+    vehicle.snapToTerrain(this.terrain);
+    this.vehicles.push(vehicle);
+    return vehicle;
   }
 
   clonePlayerWeaponsStock(): Record<number, Record<string, number>> {
@@ -1497,7 +1485,11 @@ export class Game {
 
   finishEnvironmentPhase() {
     this.inEnvironmentPhase = false;
+    if (this.endRoundIfNeeded()) return;
+    this.advanceToNextTurn();
+  }
 
+  endRoundIfNeeded(): boolean {
     const survivingPlayers = new Set(
       this.vehicles
         .filter(v => !v.destroyed)
@@ -1506,15 +1498,15 @@ export class Game {
 
     if (survivingPlayers.size <= 1) {
       this.finalizeRound(survivingPlayers);
-      return;
+      return true;
     }
 
     if (this.maxTurnsSetting > 0 && this.currentTurnCount >= this.maxTurnsSetting) {
       this.finalizeRound(new Set());
-      return;
+      return true;
     }
 
-    this.advanceToNextTurn();
+    return false;
   }
 
   // Move to next player / evaluate round complete
@@ -1522,26 +1514,7 @@ export class Game {
     this.currentTurnCount++;
     this.camera.shake(0);
 
-    // 1. Check for Round Winner
-    const survivingPlayers = new Set(
-      this.vehicles
-        .filter(v => !v.destroyed)
-        .map(v => v.playerIndex)
-    );
-
-    if (survivingPlayers.size <= 1) {
-      // Round is over!
-      this.finalizeRound(survivingPlayers);
-      return;
-    }
-
-    // 2. Check Turn Limit
-    if (this.maxTurnsSetting > 0 && this.currentTurnCount >= this.maxTurnsSetting) {
-      // Round ends in a Draw (limit reached)
-      this.finalizeRound(new Set()); // Draw
-      return;
-    }
-
+    if (this.endRoundIfNeeded()) return;
     this.beginEnvironmentPhase();
   }
 

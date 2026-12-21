@@ -4,6 +4,7 @@ export class Terrain {
   width: number;
   height: number;
   grid: Uint32Array; // 32-bit colors. 0 is empty sky.
+  dirty: boolean = true;
 
   // Retro terrain color palette (neon values)
   static COLORS = {
@@ -65,6 +66,7 @@ export class Terrain {
         }
       }
     }
+    this.dirty = true;
   }
 
   // Get Y coordinate of the first solid pixel scanning from top
@@ -134,6 +136,7 @@ export class Terrain {
       }
     }
 
+    this.dirty = true;
     return { affectedColumns: Array.from(affectedColumns) };
   }
 
@@ -169,6 +172,7 @@ export class Terrain {
       }
     }
 
+    this.dirty = true;
     return { affectedColumns: Array.from(affectedColumns) };
   }
 
@@ -223,6 +227,7 @@ export class Terrain {
       }
     }
 
+    this.dirty = true;
     return { affectedColumns: Array.from(affectedColumns) };
   }
 
@@ -243,6 +248,7 @@ export class Terrain {
       }
     }
 
+    if (changed) this.dirty = true;
     return changed;
   }
 
@@ -274,6 +280,7 @@ export class Terrain {
         this.grid[idx] = 0xFF2A52BE;
       }
     }
+    this.dirty = true;
   }
 
   // Levels a grassy pad under a bunker and eases the shoulders into the hillside.
@@ -311,5 +318,6 @@ export class Terrain {
   // Restore grid from clone
   restoreGrid(saved: Uint32Array) {
     this.grid.set(saved);
+    this.dirty = true;
   }
 }

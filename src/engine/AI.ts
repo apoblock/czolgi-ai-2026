@@ -1,7 +1,7 @@
 import type { Game } from './Game';
 import type { Vehicle } from '../entities/Vehicle';
 import { physics } from './Physics';
-import { ActiveMissile, WEAPONS } from './Weapons';
+import { ActiveMissile } from './Weapons';
 import { WIND_ACCEL } from './constants';
 
 export type PlayerKind = 'human' | 'computer';
@@ -54,25 +54,6 @@ function perceivedWind(game: Game, memory: AiMemory | null, level: AiLevel): num
   return memory.lastWind + (game.wind - memory.lastWind) * LEVEL[level].windKnowledge;
 }
 
-function muzzleFor(vehicle: Vehicle, cannonAngle: number, groundAngle: number) {
-  const relAngleRad = (cannonAngle * Math.PI) / 180;
-  const groundAngleRad = (groundAngle * Math.PI) / 180;
-  const ly = -vehicle.height / 2;
-  const barrelLength = 16;
-  const lMuzzleX = Math.sin(relAngleRad) * barrelLength;
-  const lMuzzleY = ly - Math.cos(relAngleRad) * barrelLength;
-  const cosG = Math.cos(groundAngleRad);
-  const sinG = Math.sin(groundAngleRad);
-  const rMuzzleX = lMuzzleX * cosG - lMuzzleY * sinG;
-  const rMuzzleY = lMuzzleX * sinG + lMuzzleY * cosG;
-  const totalAngleRad = groundAngleRad + relAngleRad;
-  return {
-    x: vehicle.x + rMuzzleX,
-    y: vehicle.y + vehicle.height + rMuzzleY,
-    vx: Math.sin(totalAngleRad),
-    vy: -Math.cos(totalAngleRad),
-  };
-}
 
 export function simulateImpactX(
   game: Game,
@@ -82,7 +63,7 @@ export function simulateImpactX(
   groundAngle: number,
   wind: number
 ): number {
-  const muzzle = muzzleFor(shooter, angle, groundAngle);
+  const muzzle = shooter.getCannonMuzzle(angle, groundAngle);
   const speed = game.shootingPowerToSpeed(power);
   const missile = new ActiveMissile(muzzle.x, muzzle.y, muzzle.vx * speed, muzzle.vy * speed, 'default', shooter.id);
   const windAccel = wind * WIND_ACCEL;
@@ -243,7 +224,6 @@ export function autoBuyLoadout(game: Game, playerIndex: number): ShopPurchase[] 
   while (bought) {
     bought = false;
     for (const weaponId of order) {
-      const cost = WEAPONS[weaponId].cost;
       if ((stock[weaponId] || 0) < 3 && game.purchaseWeapon(playerIndex, weaponId)) {
         counts[weaponId] = (counts[weaponId] || 0) + 1;
         bought = true;
