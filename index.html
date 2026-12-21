@@ -16,7 +16,7 @@
         <div id="screen-effect" class="screen-effect"></div>
 
         <!-- HUD Screen (Visible during gameplay) -->
-        <div id="game-hud" class="hud-overlay">
+        <div id="game-hud" class="hud-overlay hidden">
           <!-- Top HUD bar -->
           <div class="hud-top">
             <div class="hud-stats-group">
@@ -28,6 +28,7 @@
             <div class="hud-wind-container" style="display: flex; flex-direction: column; align-items: center;">
               <div>WIND: <span id="hud-wind-text">0.00</span></div>
               <canvas id="wind-sock-canvas" width="100" height="40" style="margin-top: 2px;"></canvas>
+              <div id="hud-ai-status" class="hud-ai-status"></div>
             </div>
 
             <div class="hud-stats-group">
@@ -49,7 +50,7 @@
                 <input type="range" id="control-power" min="10" max="100" value="50" />
               </div>
               <div class="control-item" id="control-item-energy">
-                <label>Energy: <span id="val-energy">100</span>%</label>
+                <label>HP: <span id="val-energy">100</span>%</label>
                 <div class="energy-bar-container" style="width: 100px; height: 10px; background: rgba(0, 0, 0, 0.5); border: 1px solid var(--border-color); border-radius: 3px; overflow: hidden; margin-top: 4px;">
                   <div id="hud-energy-bar" style="width: 100%; height: 100%; background: #14FF39; transition: width 0.2s, background-color 0.2s;"></div>
                 </div>
@@ -78,6 +79,7 @@
             <div style="display: flex; gap: 10px; pointer-events: auto;">
               <button id="btn-replay-last" class="btn btn-secondary" style="font-family: var(--font-hud); font-size: 0.9rem; padding: 12px 16px;">Replay</button>
               <button id="btn-skip-turn" class="btn btn-secondary" style="font-family: var(--font-hud); font-size: 0.9rem; padding: 12px 16px;">Skip</button>
+              <button id="btn-quit-match" class="btn btn-secondary" style="font-family: var(--font-hud); font-size: 0.9rem; padding: 12px 16px;">Quit</button>
               <button id="btn-fire" class="hud-btn">FIRE</button>
             </div>
           </div>
@@ -163,17 +165,27 @@
           </div>
         </div>
 
+        <!-- Round result banner -->
+        <div id="round-over-screen" class="screen hidden">
+          <div class="panel">
+            <h1 id="round-over-title">ROUND OVER</h1>
+            <p id="round-over-message">The round has ended.</p>
+            <button id="btn-continue-round" class="btn">Continue</button>
+          </div>
+        </div>
+
         <!-- Shop / Intermission Screen (Between Rounds) -->
         <div id="shop-screen" class="screen shop-screen hidden">
           <div class="panel shop-panel">
-            <h2>ROUND OVER</h2>
+            <h2 id="shop-heading">ROUND OVER</h2>
             <div id="shop-scoreboard">
               <!-- Score list of previous round -->
             </div>
+            <div id="shop-computer-purchases" class="shop-computer-purchases hidden"></div>
 
-            <h2 style="margin-top: 30px;">ARMORY SHOP</h2>
-            <p style="font-size: 0.85rem; color: var(--secondary-color); margin-bottom: 20px;">
-              Special weapons are only available for the NEXT round. Inventory resets after each round!
+            <h2 id="shop-armory-heading" style="margin-top: 30px;">ARMORY SHOP</h2>
+            <p id="shop-armory-help" style="font-size: 0.85rem; color: var(--secondary-color); margin-bottom: 20px;">
+              Special weapons carry over between rounds. Every vehicle a player owns shares that player's stock.
             </p>
 
             <div class="shop-players-header" id="shop-players-header">

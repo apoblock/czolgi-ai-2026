@@ -84,9 +84,79 @@ export class Vehicle {
     }
   }
 
-  // Calculate and update the tank tilt angle based on the terrain heights below its edges
+  isBuriedInDirt(terrain: Terrain): boolean {
+    const surfaceY = terrain.getTerrainHeight(Math.round(this.x));
+    return surfaceY < this.y;
+  }
+
+  isSurroundedByDirt(terrain: Terrain): boolean {
+    if (!this.isBuriedInDirt(terrain)) return false;
+
+    const midY = this.y + this.height / 2;
+    const left = this.x - this.width / 2 - 1;
+    const right = this.x + this.width / 2 + 1;
+    return terrain.isSolid(left, midY) && terrain.isSolid(right, midY);
+  }
+
+  getSurfaceHeight(terrain: Terrain, atX: number = this.x): number {
+    const halfW = Math.floor(this.width / 2);
+    let totalY = 0;
+    let count = 0;
+
+    for (let dx = -halfW; dx <= halfW; dx++) {
+      const tx = Math.round(atX + dx);
+      if (tx >= 0 && tx < terrain.width) {
+        totalY += terrain.getTerrainHeight(tx);
+        count++;
+      }
+    }
+
+    return count > 0 ? totalY / count : terrain.height;
+  }
+
+  getMaxGroundStep(terrain: Terrain): number {
+    const halfW = Math.floor(this.width / 2);
+    const left = Math.round(this.x - halfW);
+    const right = Math.round(this.x + halfW);
+    let maxStep = 0;
+
+    for (let x = left; x < right; x++) {
+      maxStep = Math.max(maxStep, Math.abs(terrain.getTerrainHeight(x + 1) - terrain.getTerrainHeight(x)));
+    }
+
+    return maxStep;
+  }
+
+  static readonly MAX_SLOPE_DEG = 60;
+
+  isGroundSteeperThan45(terrain: Terrain): boolean {
+    this.updateGroundAngle(terrain);
+    if (Math.abs(this.groundAngle) > Vehicle.MAX_SLOPE_DEG) return true;
+    if (this.getMaxGroundStep(terrain) <= 1) return false;
+
+    // Pixel craters can leave 2px wall steps under the tracks. A tank is settled
+    // once it is sitting in the bowl, even if those wall pixels are still steep.
+    const halfW = Math.floor(this.width / 2);
+    const midH = terrain.getTerrainHeight(Math.round(this.x));
+    const leftH = terrain.getTerrainHeight(Math.round(this.x - halfW));
+    const rightH = terrain.getTerrainHeight(Math.round(this.x + halfW));
+    const sittingInBowl = midH >= leftH && midH >= rightH;
+    return !sittingInBowl;
+  }
+
+  getSlideDirection(terrain: Terrain): -1 | 1 {
+    if (this.groundAngle > 0) return 1;
+    if (this.groundAngle < 0) return -1;
+
+    const halfW = Math.floor(this.width / 2);
+    const leftH = terrain.getTerrainHeight(Math.round(this.x - halfW));
+    const rightH = terrain.getTerrainHeight(Math.round(this.x + halfW));
+    return leftH > rightH ? -1 : 1;
+  }
+
+  // Calculate and update the hull tilt angle based on the terrain heights below its edges
   updateGroundAngle(terrain: Terrain) {
-    if (this.destroyed || this.type === 'bunker') {
+    if (this.destroyed) {
       this.groundAngle = 0;
       return;
     }
@@ -94,7 +164,6 @@ export class Vehicle {
     const halfW = Math.floor(this.width / 2);
     const x1 = this.x - halfW;
     const x2 = this.x + halfW;
-
     const y1 = terrain.getTerrainHeight(Math.round(x1));
     const y2 = terrain.getTerrainHeight(Math.round(x2));
 
@@ -106,23 +175,11 @@ export class Vehicle {
     this.groundAngle = (angleRad * 180) / Math.PI;
   }
 
-  // Position the vehicle flat on top of the terrain at its current x-coordinate
+  // Position the vehicle on the terrain surface, unless dirt has buried it.
   snapToTerrain(terrain: Terrain) {
-    // Find average terrain height across the width of the vehicle
-    const halfW = Math.floor(this.width / 2);
-    let totalY = 0;
-    let count = 0;
-    
-    for (let dx = -halfW; dx <= halfW; dx++) {
-      const tx = Math.round(this.x + dx);
-      if (tx >= 0 && tx < terrain.width) {
-        totalY += terrain.getTerrainHeight(tx);
-        count++;
-      }
+    if (!this.isBuriedInDirt(terrain)) {
+      this.y = this.getSurfaceHeight(terrain) - this.height;
     }
-    
-    const terrainY = count > 0 ? totalY / count : terrain.height;
-    this.y = terrainY - this.height;
 
     // Snapping also updates tilt angle
     this.updateGroundAngle(terrain);
@@ -136,22 +193,20 @@ export class Vehicle {
   // Moves the vehicle. Returns true if successfully moved.
   move(dir: -1 | 1, terrain: Terrain): boolean {
     if (this.destroyed || this.type === 'bunker' || this.fuel <= 0) return false;
+    if (this.isSurroundedByDirt(terrain)) return false;
+
+    this.updateGroundAngle(terrain);
 
     const targetX = this.x + dir * 2; // move 2 pixels at a time
     if (targetX < this.width / 2 || targetX > terrain.width - this.width / 2) return false;
 
-    // Check slope: height difference between target and current position
+    // Check slope against the visible surface so tanks climb hills instead of entering them.
     const currentH = terrain.getTerrainHeight(Math.round(this.x));
     const targetH = terrain.getTerrainHeight(Math.round(targetX));
     const dy = targetH - currentH;
+    const maxStepDy = 2 * Math.tan((Vehicle.MAX_SLOPE_DEG * Math.PI) / 180);
 
-    // Slope limit: slope <= 45 degrees.
-    // Over a horizontal step of 2 pixels, dy cannot exceed 2 pixels (i.e. slope of 1)
-    if (Math.abs(dy) > 2) {
-      return false; // Slope too steep!
-    }
-
-    // Verify target ground angle is not over 45 degrees
+    // Verify target ground angle is not over 60 degrees
     const halfW = Math.floor(this.width / 2);
     const tx1 = targetX - halfW;
     const tx2 = targetX + halfW;
@@ -159,7 +214,12 @@ export class Vehicle {
     const ty2 = terrain.getTerrainHeight(Math.round(tx2));
     const tAngleRad = Math.atan2(ty2 - ty1, this.width);
     const tAngleDeg = (tAngleRad * 180) / Math.PI;
-    if (Math.abs(tAngleDeg) > 45) {
+
+    // Tanks can drive up or down slopes of 60 degrees or less.
+    if (Math.abs(dy) > maxStepDy) {
+      return false; // Slope too steep!
+    }
+    if (Math.abs(tAngleDeg) > Vehicle.MAX_SLOPE_DEG) {
       return false; // Slope too steep!
     }
 

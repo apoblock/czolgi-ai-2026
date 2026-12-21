@@ -79,6 +79,20 @@ export class Terrain {
     return this.height;
   }
 
+  // First solid pixel at or below fromY. Used so vehicles stay on the ground
+  // they are standing on even if dirt is later piled above them.
+  getSupportHeight(x: number, fromY: number): number {
+    if (x < 0 || x >= this.width) return this.height;
+
+    const startY = Math.max(0, Math.floor(fromY));
+    for (let y = startY; y < this.height; y++) {
+      if (this.grid[y * this.width + x] !== 0) {
+        return y;
+      }
+    }
+    return this.height;
+  }
+
   isSolid(x: number, y: number): boolean {
     if (x < 0 || x >= this.width || y < 0 || y >= this.height) return false;
     return this.grid[Math.floor(y) * this.width + Math.floor(x)] !== 0;
@@ -212,46 +226,19 @@ export class Terrain {
     return { affectedColumns: Array.from(affectedColumns) };
   }
 
-  // Gravity consolidation: shifts solid pixels downwards to close any empty gaps.
+  // Gravity: each unsupported solid pixel falls one step so collapse is visible.
   // Returns true if any pixels fell.
   applyGravity(): boolean {
     let changed = false;
 
-    // Temporary array to hold the non-zero colors of a column during processing
-    const colColors = new Uint32Array(this.height);
-
     for (let x = 0; x < this.width; x++) {
-      let count = 0;
-      
-      // 1. Scan column bottom-up, gather all solid colors
-      for (let y = this.height - 1; y >= 0; y--) {
-        const color = this.grid[y * this.width + x];
-        if (color !== 0) {
-          colColors[count++] = color;
-        }
-      }
-
-      // If we found any sky gaps below solid pixels, we must rebuild the column
-      // To check if it changed, we can inspect if the solid pixels are already at the bottom
-      let isConsolidated = true;
-      for (let y = this.height - 1; y >= this.height - count; y--) {
-        if (this.grid[y * this.width + x] === 0) {
-          isConsolidated = false;
-          break;
-        }
-      }
-
-      if (!isConsolidated) {
-        changed = true;
-        
-        // Fill top with sky
-        for (let y = 0; y < this.height - count; y++) {
-          this.grid[y * this.width + x] = 0;
-        }
-        // Fill bottom with solid pixels in order (bottom-up)
-        let cIdx = 0;
-        for (let y = this.height - 1; y >= this.height - count; y--) {
-          this.grid[y * this.width + x] = colColors[cIdx++];
+      for (let y = this.height - 2; y >= 0; y--) {
+        const idx = y * this.width + x;
+        const below = (y + 1) * this.width + x;
+        if (this.grid[idx] !== 0 && this.grid[below] === 0) {
+          this.grid[below] = this.grid[idx];
+          this.grid[idx] = 0;
+          changed = true;
         }
       }
     }
@@ -259,32 +246,58 @@ export class Terrain {
     return changed;
   }
 
-  // Flattens the terrain under a bunker
+  reshapeColumn(x: number, surfaceY: number) {
+    if (x < 0 || x >= this.width) return;
+
+    const clampedY = Math.max(0, Math.min(this.height - 1, Math.round(surfaceY)));
+
+    for (let y = 0; y < clampedY; y++) {
+      this.grid[y * this.width + x] = 0;
+    }
+
+    for (let y = clampedY; y < this.height; y++) {
+      const idx = y * this.width + x;
+      if (this.grid[idx] === 0) {
+        this.grid[idx] = 0xFF2A52BE;
+      }
+    }
+
+    this.grid[clampedY * this.width + x] = 0xFF14FF39;
+    if (clampedY + 1 < this.height) {
+      this.grid[(clampedY + 1) * this.width + x] = 0xFF14FF39;
+    }
+
+    // Filling a dip buries the old grass line; turn that leftover turf back into dirt.
+    for (let y = clampedY + 2; y < this.height; y++) {
+      const idx = y * this.width + x;
+      if (this.grid[idx] === 0xFF14FF39) {
+        this.grid[idx] = 0xFF2A52BE;
+      }
+    }
+  }
+
+  // Levels a grassy pad under a bunker and eases the shoulders into the hillside.
   flatten(cx: number, width: number): { affectedColumns: number[] } {
     cx = Math.round(cx);
-    const halfW = Math.floor(width / 2);
+    const padHalf = Math.floor(width / 2) + 6;
+    const blend = 18;
     const flatY = this.getTerrainHeight(cx);
-
     const affectedColumns: number[] = [];
+    const originalHeights: number[] = [];
 
-    for (let x = cx - halfW; x <= cx + halfW; x++) {
+    for (let x = 0; x < this.width; x++) {
+      originalHeights[x] = this.getTerrainHeight(x);
+    }
+
+    for (let x = cx - padHalf - blend; x <= cx + padHalf + blend; x++) {
       if (x < 0 || x >= this.width) continue;
 
+      const distFromPad = Math.max(0, Math.abs(x - cx) - padHalf);
+      const t = distFromPad / blend;
+      const s = t * t * (3 - 2 * t);
+      const targetY = Math.round(flatY * (1 - s) + originalHeights[x] * s);
+      this.reshapeColumn(x, targetY);
       affectedColumns.push(x);
-
-      // Clear sky
-      for (let y = 0; y < flatY; y++) {
-        this.grid[y * this.width + x] = 0;
-      }
-
-      // Fill ground if empty below flatY
-      for (let y = flatY; y < this.height; y++) {
-        const idx = y * this.width + x;
-        if (this.grid[idx] === 0) {
-          // Fill with dirt color
-          this.grid[idx] = 0xFF2A52BE;
-        }
-      }
     }
 
     return { affectedColumns };

@@ -83,11 +83,11 @@ export class Renderer {
     this.ctx.save();
 
     if (this.game.state === 'replay' && this.game.recordedFrames.length > 0) {
-      const frameIdx = Math.min(this.game.recordedFrames.length - 1, Math.max(0, Math.floor(this.game.replayFrameIdx)));
-      const currentFrame = this.game.recordedFrames[frameIdx];
-      if (currentFrame && currentFrame.missiles) {
-        for (let mIdx = 0; mIdx < currentFrame.missiles.length; mIdx++) {
-          const m = currentFrame.missiles[mIdx];
+      const frameIdx = Math.floor(this.game.replayFrameIdx);
+      const replayMissiles = this.game.getReplayMissilesToDraw();
+      if (replayMissiles.length > 0) {
+        for (let mIdx = 0; mIdx < replayMissiles.length; mIdx++) {
+          const m = replayMissiles[mIdx];
           
           // Draw trail from previous recorded frames (up to 30 frames back)
           const trailPoints: { x: number; y: number }[] = [];
@@ -151,7 +151,8 @@ export class Renderer {
 
   // Draw active lightning strike
   drawLightning() {
-    if (this.game.state !== 'lightning' || this.game.lightningPoints.length < 2) return;
+    const showingStorm = this.game.state === 'lightning' || (this.game.state === 'replay' && this.game.isWeatherReplay);
+    if (!showingStorm || this.game.lightningPoints.length < 2) return;
 
     this.ctx.save();
     
