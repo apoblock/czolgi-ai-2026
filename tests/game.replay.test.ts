@@ -32,7 +32,7 @@ function fireAt(game: Game, targetX: number, targetY: number) {
   game.recordedFrames = [{ missiles: [{ id: 'm1', x: targetX, y: targetY, weaponId: 'default' }] }];
   game.recordedEvents = [];
   game.shouldTriggerAutoReplay = false;
-  game.resolvingWeather = false;
+  game.inEnvironmentPhase = false;
   game.triggerExplosion(new ActiveMissile(targetX, targetY - 4, 0, 0, 'default', shooter.id));
 }
 
@@ -41,22 +41,26 @@ describe('shot replay after lightning', () => {
     stubAudio();
   });
 
-  it('keeps the missile replay after a later lightning kill', () => {
+  it('replays the shot before environment lightning, then keeps the shot cache', () => {
     const game = new Game();
     startMatch(game);
 
     const shooter = game.activeVehicle!;
     const target = game.vehicles.find(v => v.playerIndex !== shooter.playerIndex && v.type === 'tank')!;
     fireAt(game, target.x, target.y);
+    game.shouldTriggerAutoReplay = true;
     game.lightningChance = 1;
     settle(game);
-    if (game.state === 'replay') finishReplay(game);
 
+    expect(game.state).toBe('replay');
+    expect(game.isWeatherReplay).toBe(false);
     const shotEvents = game.replayLastShotCache!.events.map(event => ({ ...event }));
     const shotPostHp = game.replayLastShotCache!.post.vehicles.find(v => v.id === target.id)!.state.health;
     expect(shotPostHp).toBeGreaterThan(0);
-    expect(game.replayLastShotCache!.post.vehicles.find(v => v.id === target.id)!.state.destroyed).toBe(false);
+    finishReplay(game);
+
     expect(game.state).toBe('lightning');
+    expect(game.inEnvironmentPhase).toBe(true);
 
     const victim = game.vehicles.find(v => v.id === target.id)!;
     if (!victim.destroyed) {
@@ -80,21 +84,12 @@ describe('shot replay after lightning', () => {
     expect(game.replayLastShotCache!.events).toEqual(shotEvents);
     expect(game.replayLastShotCache!.post.vehicles.find(v => v.id === target.id)!.state.health).toBe(shotPostHp);
     expect(game.replayLastShotCache!.post.vehicles.find(v => v.id === target.id)!.state.destroyed).toBe(false);
-    expect(game.lastReplayKind).toBe('shot');
+    expect(game.lastReplayKind).toBe('lightning');
     expect(game.state).toBe('replay');
-    expect(game.isWeatherReplay).toBe(false);
-    expect(game.recordedEvents).toEqual(shotEvents);
+    expect(game.isWeatherReplay).toBe(true);
 
     finishReplay(game);
     expect(game.vehicles.find(v => v.id === target.id)!.destroyed).toBe(true);
-
-    if (game.state === 'play') {
-      game.triggerManualReplay();
-      expect(game.isWeatherReplay).toBe(false);
-      expect(game.recordedEvents).toEqual(shotEvents);
-      finishReplay(game);
-      expect(game.vehicles.find(v => v.id === target.id)!.destroyed).toBe(true);
-    }
   });
 
   it('replays lightning when the storm is the kill and no shot was fired', () => {

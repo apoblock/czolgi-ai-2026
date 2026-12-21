@@ -114,7 +114,7 @@ describe('P0 match rules', () => {
     const firstId = game.activeVehicle!.id;
     const turnsBefore = game.currentTurnCount;
 
-    game.resolveWeatherAndAdvance();
+    game.finishEnvironmentPhase();
 
     expect(game.currentTurnCount).toBe(turnsBefore);
     expect(game.activeVehicle!.id).not.toBe(firstId);

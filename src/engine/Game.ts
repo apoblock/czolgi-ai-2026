@@ -174,14 +174,13 @@ export class Game {
   } | null = null;
 
   // After lightning, settling should advance the turn without counting a second turn.
-  resolvingWeather: boolean = false;
+  inEnvironmentPhase: boolean = false;
   lightningChance: number = LIGHTNING_CHANCE;
   lastRoundResult: RoundResult | null = null;
   lightningReplayCache: LightningReplayCache | null = null;
   isWeatherReplay: boolean = false;
   weatherReplayTimer: number = 0;
   lastReplayKind: 'shot' | 'lightning' | null = null;
-  shotSettledThisTurn: boolean = false;
   lightningReplayWorthy: boolean = false;
   replayRestoreState: SavedGameState | null = null;
   aiActionDelay: number = 1;
@@ -543,8 +542,7 @@ export class Game {
     this.recordedEvents = [];
     this.shouldTriggerAutoReplay = false;
     this.isReplaySkipRequested = false;
-    this.resolvingWeather = false;
-    this.shotSettledThisTurn = false;
+    this.inEnvironmentPhase = false;
     this.lightningReplayWorthy = false;
     this.pendingLaserSettle = false;
     this.laserSettleResume = null;
@@ -901,7 +899,7 @@ export class Game {
     this.terrain.destroyCircle(v.x, cy, exRadius);
 
     // Record explosion event for Replays. Lightning kills must not rewrite the shot.
-    if (!this.resolvingWeather) {
+    if (!this.inEnvironmentPhase) {
       this.recordedEvents.push({
         type: 'explosion',
         x: v.x,
@@ -1113,7 +1111,7 @@ export class Game {
         this.postShotState = this.saveState();
 
         // Cache the shot before weather so lightning cannot rewrite it.
-        if (!this.resolvingWeather && this.preShotState && this.postShotState) {
+        if (!this.inEnvironmentPhase && this.preShotState && this.postShotState) {
           this.replayLastShotCache = {
             pre: this.preShotState,
             post: this.postShotState,
@@ -1121,14 +1119,11 @@ export class Game {
             events: [...this.recordedEvents]
           };
           this.lastReplayKind = 'shot';
-          this.shotSettledThisTurn = true;
         }
 
-        if (this.resolvingWeather && this.lightningReplayCache) {
+        if (this.inEnvironmentPhase && this.lightningReplayCache) {
           this.lightningReplayCache.post = this.saveState();
-          if (!this.shotSettledThisTurn) {
-            this.lastReplayKind = 'lightning';
-          }
+          this.lastReplayKind = 'lightning';
         }
 
         if (this.laserBeam) {
@@ -1194,10 +1189,8 @@ export class Game {
   }
 
   resolveSettledShot() {
-    if (this.resolvingWeather) {
-      if (this.shotSettledThisTurn && this.shouldTriggerAutoReplay) {
-        this.startReplayPlayback();
-      } else if (this.shouldReplayLightning()) {
+    if (this.inEnvironmentPhase) {
+      if (this.shouldReplayLightning()) {
         this.startWeatherReplay();
       } else {
         this.finishSettling();
@@ -1254,9 +1247,7 @@ export class Game {
     if (this.state !== 'play') return;
 
     if (this.lastReplayKind === 'lightning' && this.lightningReplayCache?.post) {
-      this.isManualReplay = true;
-      this.startWeatherReplay();
-      this.isManualReplay = true;
+      this.startWeatherReplay(true);
       return;
     }
 
@@ -1392,8 +1383,8 @@ export class Game {
     this.pendingLaserSettle = false;
     this.laserSettleResume = null;
     this.laserFocusVehicleId = null;
-    if (this.resolvingWeather) {
-      this.resolveWeatherAndAdvance();
+    if (this.inEnvironmentPhase) {
+      this.finishEnvironmentPhase();
       return;
     }
     this.finalizeTurn();
@@ -1403,14 +1394,14 @@ export class Game {
     return this.lightningReplayWorthy;
   }
 
-  startWeatherReplay() {
+  startWeatherReplay(manual = false) {
     if (!this.lightningReplayCache) {
       this.finishSettling();
       return;
     }
 
     this.isWeatherReplay = true;
-    this.isManualReplay = false;
+    this.isManualReplay = manual;
     this.state = 'replay';
     this.weatherReplayTimer = 0;
     this.isReplaySkipRequested = false;
@@ -1504,8 +1495,8 @@ export class Game {
     }
   }
 
-  resolveWeatherAndAdvance() {
-    this.resolvingWeather = false;
+  finishEnvironmentPhase() {
+    this.inEnvironmentPhase = false;
 
     const survivingPlayers = new Set(
       this.vehicles
@@ -1551,20 +1542,28 @@ export class Game {
       return;
     }
 
-    // 3. Occasional lightning. It is weather, not another player turn.
-    const rollLightning = Math.random() < this.lightningChance;
-    if (rollLightning) {
+    this.beginEnvironmentPhase();
+  }
+
+  beginEnvironmentPhase() {
+    this.inEnvironmentPhase = true;
+    const event = this.pickEnvironmentEvent();
+    if (event === 'lightning') {
       this.beginLightningStrike();
-    } else {
-      // Advance normally
-      this.advanceToNextTurn();
+      return;
     }
+    this.finishEnvironmentPhase();
+  }
+
+  pickEnvironmentEvent(): 'lightning' | null {
+    if (Math.random() < this.lightningChance) return 'lightning';
+    return null;
   }
 
   beginLightningStrike() {
     this.state = 'lightning';
     this.lightningTimer = 0;
-    this.resolvingWeather = true;
+    this.inEnvironmentPhase = true;
     this.isWeatherReplay = false;
     audio.playLightning();
 
@@ -1573,9 +1572,7 @@ export class Game {
     this.lightningPoints = points;
     this.lightningReplayCache = { pre, post: null, points: points.map(p => ({ ...p })) };
     this.lightningReplayWorthy = false;
-    if (!this.shotSettledThisTurn) {
-      this.lastReplayKind = 'lightning';
-    }
+    this.lastReplayKind = 'lightning';
     this.applyLightningDamage(reports);
     this.onStateChange(this.state);
   }
@@ -1593,7 +1590,7 @@ export class Game {
   }
 
   advanceToNextTurn() {
-    this.shotSettledThisTurn = false;
+    this.inEnvironmentPhase = false;
     if (this.turnOrder.length === 0) {
       this.finalizeRound(new Set());
       return;
@@ -1654,7 +1651,7 @@ export class Game {
       };
     }
 
-    this.shotSettledThisTurn = false;
+    this.inEnvironmentPhase = false;
     this.camera.focusOn(this.width / 2, this.height / 2, 1.0);
     this.state = 'round-over';
     this.onStateChange(this.state);
@@ -1710,6 +1707,10 @@ export class Game {
 
   isComputerTurn(): boolean {
     return !!this.activeVehicle && this.isComputerPlayer(this.activeVehicle.playerIndex);
+  }
+
+  isSpectatorTurn(): boolean {
+    return this.inEnvironmentPhase || this.isComputerTurn();
   }
 
   prepareShop() {

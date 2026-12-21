@@ -226,7 +226,7 @@ gameInstance.onStateChange = (state: GameState) => {
     renderer.updateTerrainCanvas();
   } else if (state === 'play') {
     gameHUD.classList.remove('hidden');
-    toggleHUDControlsEnabled(!gameInstance.isComputerTurn());
+    toggleHUDControlsEnabled(!gameInstance.isSpectatorTurn());
     // Sync HUD inputs with active tank values
     syncHUDControlsFromActiveVehicle();
     renderer.updateTerrainCanvas();
@@ -278,7 +278,7 @@ function toggleHUDControlsEnabled(enabled: boolean) {
   // Replay button only active during player turn
   btnReplayLast.disabled = !enabled || (!gameInstance.replayLastShotCache && !gameInstance.lightningReplayCache?.post);
   btnQuitMatch.disabled = false;
-  gameHUD.classList.toggle('spectator', gameInstance.isComputerTurn());
+  gameHUD.classList.toggle('spectator', gameInstance.isSpectatorTurn());
 }
 
 function syncHUDControlsFromActiveVehicle() {
@@ -377,7 +377,7 @@ document.addEventListener('click', () => {
 
 // HUD Sliders logic
 sliderAngle.addEventListener('input', () => {
-  if (gameInstance.isComputerTurn()) return;
+  if (gameInstance.isSpectatorTurn()) return;
   const val = parseInt(sliderAngle.value);
   valAngleText.innerText = val.toString();
   if (gameInstance.activeVehicle) {
@@ -387,7 +387,7 @@ sliderAngle.addEventListener('input', () => {
 });
 
 sliderPower.addEventListener('input', () => {
-  if (gameInstance.isComputerTurn()) return;
+  if (gameInstance.isSpectatorTurn()) return;
   const val = parseInt(sliderPower.value);
   valPowerText.innerText = val.toString();
   if (gameInstance.activeVehicle) {
@@ -427,7 +427,7 @@ window.addEventListener('pointerup', stopHoldMove);
 window.addEventListener('pointercancel', stopHoldMove);
 
 function moveVehicle(dir: -1 | 1) {
-  if (gameInstance.state !== 'play' || !gameInstance.activeVehicle || gameInstance.isComputerTurn()) return;
+  if (gameInstance.state !== 'play' || !gameInstance.activeVehicle || gameInstance.isSpectatorTurn()) return;
   gameInstance.showTurnIndicator = false;
   const success = gameInstance.activeVehicle.move(dir, gameInstance.terrain);
   if (success) {
@@ -439,14 +439,14 @@ function moveVehicle(dir: -1 | 1) {
 
 // Skip Turn action
 btnSkipTurn.addEventListener('click', () => {
-  if (gameInstance.isComputerTurn()) return;
+  if (gameInstance.isSpectatorTurn()) return;
   audio.playSelect();
   gameInstance.finalizeTurn();
 });
 
 // Fire weapon
 btnFire.addEventListener('click', () => {
-  if (gameInstance.isComputerTurn()) return;
+  if (gameInstance.isSpectatorTurn()) return;
   gameInstance.fireWeapon(selectedWeaponId);
 });
 
@@ -458,7 +458,7 @@ btnSkipReplay.addEventListener('click', () => {
 
 // Manual Replay trigger
 btnReplayLast.addEventListener('click', () => {
-  if (gameInstance.isComputerTurn()) return;
+  if (gameInstance.isSpectatorTurn()) return;
   audio.playSelect();
   gameInstance.triggerManualReplay();
 });
@@ -534,7 +534,7 @@ gameInstance.onUIUpdate = () => {
     roundCountText.innerText = `${gameInstance.currentRound}/${gameInstance.totalRoundsSetting}`;
     if (aiStatusText) aiStatusText.innerText = gameInstance.aiStatusText;
     if (gameInstance.state === 'play') {
-      toggleHUDControlsEnabled(!gameInstance.isComputerTurn());
+      toggleHUDControlsEnabled(!gameInstance.isSpectatorTurn());
       syncHUDControlsFromActiveVehicle();
     }
   } else if (gameInstance.state === 'placement') {
@@ -850,7 +850,7 @@ gameInstance.onShowScoreboard = (reports) => {
 
 // --- KEYBOARD LISTENERS FOR HOTKEYS ---
 document.addEventListener('keydown', (e) => {
-  if (gameInstance.state !== 'play' || !gameInstance.activeVehicle || gameInstance.isComputerTurn()) return;
+  if (gameInstance.state !== 'play' || !gameInstance.activeVehicle || gameInstance.isSpectatorTurn()) return;
 
   // Clear turn indicator arrow when any control key is pressed
   gameInstance.showTurnIndicator = false;
