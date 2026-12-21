@@ -483,17 +483,7 @@ btnStartGame.addEventListener('click', () => {
     player.wins = 0;
   }
 
-  // Clear player stock
-  for (let i = 0; i < 4; i++) {
-    gameInstance.playerWeaponsStock[i] = {
-      default: Infinity,
-      heavy: 0,
-      tracer: 0,
-      gleba: 0,
-      laser: 0,
-      cluster: 0
-    };
-  }
+  gameInstance.resetWeaponStock();
 
   gameInstance.startCampaign();
 });
@@ -733,12 +723,9 @@ function buildShopCatalog() {
     }
 
     buyBtn.addEventListener('click', () => {
-      buyer.money -= w.cost;
-      buyerStock[wId] = (buyerStock[wId] || 0) + 1;
-      
-      audio.playBuy();
+      if (!gameInstance.purchaseWeapon(buyer.index, wId)) return;
 
-      // Refresh catalog and tabs
+      audio.playBuy();
       buildShopTabs();
       buildShopCatalog();
     });

@@ -244,9 +244,7 @@ export function autoBuyLoadout(game: Game, playerIndex: number): ShopPurchase[] 
     bought = false;
     for (const weaponId of order) {
       const cost = WEAPONS[weaponId].cost;
-      if (player.money >= cost && (stock[weaponId] || 0) < 3) {
-        player.money -= cost;
-        stock[weaponId] = (stock[weaponId] || 0) + 1;
+      if ((stock[weaponId] || 0) < 3 && game.purchaseWeapon(playerIndex, weaponId)) {
         counts[weaponId] = (counts[weaponId] || 0) + 1;
         bought = true;
       }

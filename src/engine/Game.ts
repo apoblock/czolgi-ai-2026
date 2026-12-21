@@ -206,6 +206,7 @@ export class Game {
     this.terrain = new Terrain(this.width, this.height);
     this.particles = new ParticleSystem();
     this.camera = new Camera(window.innerWidth, window.innerHeight, this.width, this.height);
+    this.resetWeaponStock();
   }
 
   // Pre-populate players in lobby
@@ -438,13 +439,37 @@ export class Game {
     }
   }
 
-  // Stock tracking for players between rounds
-  playerWeaponsStock: Record<number, Record<string, number>> = {
-    0: { default: Infinity, heavy: 0, tracer: 0, gleba: 0, laser: 0, cluster: 0 },
-    1: { default: Infinity, heavy: 0, tracer: 0, gleba: 0, laser: 0, cluster: 0 },
-    2: { default: Infinity, heavy: 0, tracer: 0, gleba: 0, laser: 0, cluster: 0 },
-    3: { default: Infinity, heavy: 0, tracer: 0, gleba: 0, laser: 0, cluster: 0 }
-  };
+  playerWeaponsStock: Record<number, Record<string, number>> = {};
+
+  emptyWeaponStock(): Record<string, number> {
+    const stock: Record<string, number> = {};
+    for (const weaponId of Object.keys(WEAPONS)) {
+      stock[weaponId] = weaponId === 'default' ? Infinity : 0;
+    }
+    return stock;
+  }
+
+  resetWeaponStock() {
+    this.playerWeaponsStock = {};
+    for (let i = 0; i < 4; i++) {
+      this.playerWeaponsStock[i] = this.emptyWeaponStock();
+    }
+    for (const vehicle of this.vehicles) {
+      this.bindVehicleWeapons(vehicle);
+    }
+  }
+
+  purchaseWeapon(playerIndex: number, weaponId: string): boolean {
+    const player = this.players[playerIndex];
+    const weapon = WEAPONS[weaponId];
+    const stock = this.playerWeaponsStock[playerIndex];
+    if (!player || !weapon || !stock || weapon.cost <= 0) return false;
+    if (player.money < weapon.cost) return false;
+
+    player.money -= weapon.cost;
+    stock[weaponId] = (stock[weaponId] || 0) + 1;
+    return true;
+  }
 
   // Build list of vehicle turn sequence
   initializeTurnOrder() {
