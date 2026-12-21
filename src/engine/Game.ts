@@ -144,6 +144,9 @@ export class Game {
   isWeatherReplay: boolean = false;
   weatherReplayTimer: number = 0;
   lastReplayKind: 'shot' | 'lightning' | null = null;
+  shotSettledThisTurn: boolean = false;
+  lightningReplayWorthy: boolean = false;
+  replayRestoreState: SavedGameState | null = null;
   readonly placementSpacing: number = 80;
   readonly drawSurvivalBonus: number = 1000;
 
@@ -456,6 +459,8 @@ export class Game {
     this.shouldTriggerAutoReplay = false;
     this.isReplaySkipRequested = false;
     this.resolvingWeather = false;
+    this.shotSettledThisTurn = false;
+    this.lightningReplayWorthy = false;
 
     // Decrement the shared player stock once
     if (weaponId !== 'default') {
@@ -845,14 +850,16 @@ export class Game {
     // Destroy terrain
     this.terrain.destroyCircle(v.x, cy, exRadius);
 
-    // Record explosion event for Replays
-    this.recordedEvents.push({
-      type: 'explosion',
-      x: v.x,
-      y: cy,
-      radius: exRadius,
-      weaponId: 'heavy' // visually renders as a heavy explosion
-    });
+    // Record explosion event for Replays. Lightning kills must not rewrite the shot.
+    if (!this.resolvingWeather) {
+      this.recordedEvents.push({
+        type: 'explosion',
+        x: v.x,
+        y: cy,
+        radius: exRadius,
+        weaponId: 'heavy' // visually renders as a heavy explosion
+      });
+    }
 
     // Spawn massive fiery particles
     this.particles.spawnExplosionSparks(v.x, cy, '#ff3300', 30);
@@ -1056,9 +1063,9 @@ export class Game {
         // Both terrain and vehicles are completely settled!
         // Resolve Replay or Next Turn
         this.postShotState = this.saveState();
-        
-        // Cache shot details for manual replay button
-        if (this.preShotState && this.postShotState) {
+
+        // Cache the shot before weather so lightning cannot rewrite it.
+        if (!this.resolvingWeather && this.preShotState && this.postShotState) {
           this.replayLastShotCache = {
             pre: this.preShotState,
             post: this.postShotState,
@@ -1066,16 +1073,26 @@ export class Game {
             events: [...this.recordedEvents]
           };
           this.lastReplayKind = 'shot';
+          this.shotSettledThisTurn = true;
         }
 
         if (this.resolvingWeather && this.lightningReplayCache) {
           this.lightningReplayCache.post = this.saveState();
+          if (!this.shotSettledThisTurn) {
+            this.lastReplayKind = 'lightning';
+          }
         }
 
-        if (this.shouldTriggerAutoReplay) {
+        if (this.resolvingWeather) {
+          if (this.shotSettledThisTurn && this.shouldTriggerAutoReplay) {
+            this.startReplayPlayback();
+          } else if (this.shouldReplayLightning()) {
+            this.startWeatherReplay();
+          } else {
+            this.finishSettling();
+          }
+        } else if (this.shouldTriggerAutoReplay) {
           this.startReplayPlayback();
-        } else if (this.resolvingWeather && this.shouldReplayLightning()) {
-          this.startWeatherReplay();
         } else {
           this.finishSettling();
         }
@@ -1092,10 +1109,19 @@ export class Game {
 
   // Playback dynamic recorded frames
   startReplayPlayback() {
+    if (this.replayLastShotCache) {
+      this.preShotState = this.replayLastShotCache.pre;
+      this.postShotState = this.replayLastShotCache.post;
+      this.recordedFrames = this.replayLastShotCache.frames;
+      this.recordedEvents = this.replayLastShotCache.events;
+    }
+
     if (!this.preShotState) {
       this.finishSettling();
       return;
     }
+
+    this.replayRestoreState = this.saveState();
 
     // Set state to replay
     this.state = 'replay';
@@ -1234,7 +1260,10 @@ export class Game {
   }
 
   stopReplayPlayback() {
-    if (this.postShotState) {
+    if (this.replayRestoreState) {
+      this.restoreState(this.replayRestoreState);
+      this.replayRestoreState = null;
+    } else if (this.postShotState) {
       this.restoreState(this.postShotState);
     }
     this.particles.clear();
@@ -1262,7 +1291,7 @@ export class Game {
   }
 
   shouldReplayLightning(): boolean {
-    return this.shouldTriggerAutoReplay;
+    return this.lightningReplayWorthy;
   }
 
   startWeatherReplay() {
@@ -1322,6 +1351,10 @@ export class Game {
 
   applyLightningDamage(reports: DamageReport[]) {
     if (reports.length === 0) return;
+
+    if (reports.some(r => r.killed || r.damageDealt > 30)) {
+      this.lightningReplayWorthy = true;
+    }
 
     this.onShowScoreboard(reports);
     this.spawnCombatTextForReports(reports);
@@ -1396,7 +1429,10 @@ export class Game {
     const { points, reports } = physics.triggerLightning(this.terrain, this.vehicles);
     this.lightningPoints = points;
     this.lightningReplayCache = { pre, post: null, points: points.map(p => ({ ...p })) };
-    this.lastReplayKind = 'lightning';
+    this.lightningReplayWorthy = false;
+    if (!this.shotSettledThisTurn) {
+      this.lastReplayKind = 'lightning';
+    }
     this.applyLightningDamage(reports);
     this.onStateChange(this.state);
   }
@@ -1414,6 +1450,7 @@ export class Game {
   }
 
   advanceToNextTurn() {
+    this.shotSettledThisTurn = false;
     if (this.turnOrder.length === 0) {
       this.finalizeRound(new Set());
       return;
@@ -1473,6 +1510,7 @@ export class Game {
       };
     }
 
+    this.shotSettledThisTurn = false;
     this.camera.focusOn(this.width / 2, this.height / 2, 1.0);
     this.state = 'round-over';
     this.onStateChange(this.state);
