@@ -180,6 +180,15 @@ p {
   box-shadow: 0 0 8px rgba(66, 252, 239, 0.2);
 }
 
+.btn-secondary:disabled,
+.hud-btn:disabled,
+.weapon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
 /* Settings Forms */
 .form-group {
   margin-bottom: 20px;
@@ -400,6 +409,17 @@ p {
   align-items: flex-end;
 }
 
+.hud-overlay.spectator .controls-panel,
+.hud-overlay.spectator #btn-replay-last,
+.hud-overlay.spectator #btn-skip-turn,
+.hud-overlay.spectator #btn-fire {
+  display: none;
+}
+
+.hud-overlay.spectator .hud-bottom {
+  justify-content: flex-end;
+}
+
 /* Control Widget Panel */
 .controls-panel {
   pointer-events: auto;
@@ -584,6 +604,17 @@ p {
 
 .shop-panel {
   max-width: 900px !important;
+}
+
+.shop-computer-purchases {
+  margin: 18px 0 8px;
+  text-align: left;
+  font-family: var(--font-hud);
+  font-size: 1rem;
+}
+
+.shop-computer-purchase {
+  margin: 6px 0;
 }
 
 .shop-players-header {

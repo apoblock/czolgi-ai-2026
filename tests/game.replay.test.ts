@@ -181,4 +181,22 @@ describe('shot replay after lightning', () => {
     finishReplay(game);
     expect(game.vehicles.find(v => v.id === victim.id)!.destroyed).toBe(true);
   });
+
+  it('hides the missile and trail after the replay hit', () => {
+    const game = new Game();
+    game.state = 'replay';
+    game.recordedFrames = [
+      { missiles: [{ id: 'm1', x: 40, y: 40, weaponId: 'default' }] },
+      { missiles: [{ id: 'm1', x: 90, y: 70, weaponId: 'default' }] },
+    ];
+
+    game.replayFrameIdx = 1;
+    expect(game.getReplayMissilesToDraw()).toEqual([
+      { id: 'm1', x: 90, y: 70, weaponId: 'default' },
+    ]);
+
+    game.replayFrameIdx = 2;
+    game.replayEventsTriggered = true;
+    expect(game.getReplayMissilesToDraw()).toEqual([]);
+  });
 });

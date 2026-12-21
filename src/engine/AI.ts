@@ -24,6 +24,11 @@ export interface PlannedShot {
   weaponId: string;
 }
 
+export interface ShopPurchase {
+  weaponId: string;
+  count: number;
+}
+
 const LEVEL = {
   moron: { aimError: 16, powerError: 16, windKnowledge: 0, tiltKnowledge: 0.2, moveKnowledge: 0.15, searchStep: 12 },
   shooter: { aimError: 6, powerError: 7, windKnowledge: 0.55, tiltKnowledge: 0.55, moveKnowledge: 0.6, searchStep: 6 },
@@ -226,12 +231,13 @@ export function planMove(game: Game, shooter: Vehicle, target: Vehicle | null, l
   return dirs.slice(0, level === 'cyborg' ? 8 : 4);
 }
 
-export function autoBuyLoadout(game: Game, playerIndex: number) {
+export function autoBuyLoadout(game: Game, playerIndex: number): ShopPurchase[] {
   const player = game.players[playerIndex];
   const stock = game.playerWeaponsStock[playerIndex];
-  if (!player || !stock) return;
+  if (!player || !stock) return [];
 
   const order = ['tracer', 'heavy', 'cluster', 'laser', 'gleba'] as const;
+  const counts: Record<string, number> = {};
   let bought = true;
   while (bought) {
     bought = false;
@@ -240,10 +246,15 @@ export function autoBuyLoadout(game: Game, playerIndex: number) {
       if (player.money >= cost && (stock[weaponId] || 0) < 3) {
         player.money -= cost;
         stock[weaponId] = (stock[weaponId] || 0) + 1;
+        counts[weaponId] = (counts[weaponId] || 0) + 1;
         bought = true;
       }
     }
   }
+
+  return order
+    .filter(weaponId => (counts[weaponId] || 0) > 0)
+    .map(weaponId => ({ weaponId, count: counts[weaponId] }));
 }
 
 export function choosePlacementX(game: Game): number {

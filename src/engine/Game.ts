@@ -17,7 +17,7 @@ import {
   planMove,
   planShot,
 } from './AI';
-import type { AiLevel, AiMemory, PlannedShot, PlayerKind } from './AI';
+import type { AiLevel, AiMemory, PlannedShot, PlayerKind, ShopPurchase } from './AI';
 
 export interface Player {
   index: number;
@@ -121,6 +121,7 @@ export class Game {
   isTerrainFalling: boolean = false;
   isVehiclesFalling: boolean = false;
   vehicleFallSpeeds: Record<string, number> = {};
+  vehicleFallStarts: Record<string, number> = {};
 
   // Lightning tracking
   lightningPoints: { x: number; y: number }[] = [];
@@ -164,6 +165,9 @@ export class Game {
   aiStatusText: string = '';
   aiPlannedShot: PlannedShot | null = null;
   aiMoveQueue: number[] = [];
+  computerShopPurchases: { playerIndex: number; name: string; purchases: ShopPurchase[] }[] = [];
+  computerShopRevealTimer: number = 0;
+  readonly computerShopRevealDuration: number = 3.5;
   readonly placementSpacing: number = 80;
   readonly drawSurvivalBonus: number = 1000;
 
@@ -642,7 +646,9 @@ export class Game {
     this.camera.update(dt);
     this.particles.update(dt);
 
-    if (this.state === 'play') {
+    if (this.state === 'shop') {
+      this.updateComputerShopReveal(dt);
+    } else if (this.state === 'play') {
       this.updateComputerTurn(dt);
     } else if (this.state === 'firing') {
       this.simulateMissiles(dt);
@@ -978,6 +984,10 @@ export class Game {
         if (dy > 0.5) {
           anyVehicleMoving = true;
           // Fall acceleration
+          if (this.vehicleFallStarts[vehicle.id] === undefined) {
+            this.vehicleFallStarts[vehicle.id] = currentY;
+          }
+
           const speed = this.vehicleFallSpeeds[vehicle.id] || 0;
           const newSpeed = speed + physics.gravity * dt;
           this.vehicleFallSpeeds[vehicle.id] = newSpeed;
@@ -992,12 +1002,15 @@ export class Game {
 
           // Landed check
           if (vehicle.y >= targetY) {
+            const fallStartY = this.vehicleFallStarts[vehicle.id] ?? currentY;
+            const fallDist = targetY - fallStartY;
+            delete this.vehicleFallStarts[vehicle.id];
+
             if (!vehicle.destroyed) {
               audio.playFall();
               this.camera.shake(newSpeed * 0.04);
 
-              // Apply fall damage
-              const fallDist = targetY - currentY;
+              // Apply fall damage from the full drop, not just the last frame.
               // E.g., damage is 0.4 per pixel of fall, above a threshold of 15px
               if (fallDist > 20) {
                 const damage = Math.round((fallDist - 20) * 0.55);
@@ -1134,9 +1147,17 @@ export class Game {
 
   initVehicleFallSpeeds() {
     this.vehicleFallSpeeds = {};
+    this.vehicleFallStarts = {};
     for (const vehicle of this.vehicles) {
       this.vehicleFallSpeeds[vehicle.id] = 0;
     }
+  }
+
+  getReplayMissilesToDraw() {
+    if (this.state !== 'replay' || this.isWeatherReplay) return [];
+    const frameIdx = Math.floor(this.replayFrameIdx);
+    if (frameIdx < 0 || frameIdx >= this.recordedFrames.length) return [];
+    return this.recordedFrames[frameIdx]?.missiles ?? [];
   }
 
   // Playback dynamic recorded frames
@@ -1602,16 +1623,31 @@ export class Game {
   }
 
   prepareShop() {
+    this.computerShopPurchases = [];
+    this.computerShopRevealTimer = 0;
     for (const player of this.players) {
       if (player.kind === 'computer') {
-        autoBuyLoadout(this, player.index);
+        this.computerShopPurchases.push({
+          playerIndex: player.index,
+          name: player.name,
+          purchases: autoBuyLoadout(this, player.index),
+        });
       }
     }
   }
 
   maybeAutoCloseShop() {
-    if (this.state !== 'shop') return;
-    if (this.players.length > 0 && this.players.every(player => player.kind === 'computer')) {
+    this.computerShopRevealTimer = 0;
+  }
+
+  isComputerOnlyShop(): boolean {
+    return this.players.length > 0 && this.players.every(player => player.kind === 'computer');
+  }
+
+  updateComputerShopReveal(dt: number) {
+    if (!this.isComputerOnlyShop()) return;
+    this.computerShopRevealTimer += dt;
+    if (this.computerShopRevealTimer >= this.computerShopRevealDuration) {
       this.closeShopAndStart();
     }
   }

@@ -71,6 +71,9 @@ const placementIndex = document.getElementById('placement-index') as HTMLSpanEle
 // Shop / Intermission Details
 const shopHeading = document.getElementById('shop-heading') as HTMLHeadingElement;
 const shopScoreboard = document.getElementById('shop-scoreboard') as HTMLDivElement;
+const shopComputerPurchases = document.getElementById('shop-computer-purchases') as HTMLDivElement;
+const shopArmoryHeading = document.getElementById('shop-armory-heading') as HTMLHeadingElement;
+const shopArmoryHelp = document.getElementById('shop-armory-help') as HTMLParagraphElement;
 const shopPlayersHeader = document.getElementById('shop-players-header') as HTMLDivElement;
 const shopItemsGrid = document.getElementById('shop-items-grid') as HTMLDivElement;
 const shopActiveBuyerName = document.getElementById('shop-active-buyer-name') as HTMLDivElement;
@@ -275,6 +278,7 @@ function toggleHUDControlsEnabled(enabled: boolean) {
   // Replay button only active during player turn
   btnReplayLast.disabled = !enabled || (!gameInstance.replayLastShotCache && !gameInstance.lightningReplayCache?.post);
   btnQuitMatch.disabled = false;
+  gameHUD.classList.toggle('spectator', gameInstance.isComputerTurn());
 }
 
 function syncHUDControlsFromActiveVehicle() {
@@ -454,6 +458,7 @@ btnSkipReplay.addEventListener('click', () => {
 
 // Manual Replay trigger
 btnReplayLast.addEventListener('click', () => {
+  if (gameInstance.isComputerTurn()) return;
   audio.playSelect();
   gameInstance.triggerManualReplay();
 });
@@ -564,14 +569,55 @@ function nextHumanBuyer(fromIdx: number): number {
   return gameInstance.players.length;
 }
 
+const SHOP_PURCHASE_LABELS: Record<string, string> = {
+  tracer: 'tracer shell',
+  heavy: 'heavy warhead',
+  cluster: 'cluster bomb',
+  laser: 'neon laser',
+  gleba: 'gleba',
+};
+
+function renderComputerShopPurchases() {
+  const rows = gameInstance.computerShopPurchases;
+  if (!shopComputerPurchases) return;
+
+  if (rows.length === 0) {
+    shopComputerPurchases.classList.add('hidden');
+    shopComputerPurchases.innerHTML = '';
+    return;
+  }
+
+  shopComputerPurchases.classList.remove('hidden');
+  shopComputerPurchases.innerHTML = rows.map(row => {
+    const player = gameInstance.players[row.playerIndex];
+    const bought = row.purchases.length === 0
+      ? 'nothing'
+      : row.purchases.map(item => `+${item.count} ${SHOP_PURCHASE_LABELS[item.weaponId] || item.weaponId}`).join(', ');
+    return `<div class="shop-computer-purchase" style="color: ${player?.color || '#fff'}">P${row.playerIndex + 1} ${row.name}: ${bought}</div>`;
+  }).join('');
+}
+
+function setShopBuyerControlsVisible(visible: boolean) {
+  shopPlayersHeader.classList.toggle('hidden', !visible);
+  shopItemsGrid.classList.toggle('hidden', !visible);
+  btnNextRound.classList.toggle('hidden', !visible);
+  shopArmoryHeading?.classList.toggle('hidden', !visible);
+  shopArmoryHelp?.classList.toggle('hidden', !visible);
+  const buyerBlock = shopActiveBuyerName.parentElement?.parentElement;
+  if (buyerBlock) buyerBlock.classList.toggle('hidden', !visible);
+}
+
 function buildShopUI() {
   shopActiveBuyerIdx = nextHumanBuyer(0);
   const openingShop = gameInstance.vehicles.length === 0;
   shopHeading.innerText = openingShop ? 'GEAR UP' : 'ROUND OVER';
+  renderComputerShopPurchases();
   if (shopActiveBuyerIdx >= gameInstance.players.length) {
-    gameInstance.closeShopAndStart();
+    setShopBuyerControlsVisible(false);
+    shopScoreboard.innerHTML = '';
     return;
   }
+  setShopBuyerControlsVisible(true);
   
   // Render scoreboard
   shopScoreboard.innerHTML = `
@@ -606,6 +652,7 @@ function buildShopUI() {
 function buildShopTabs() {
   shopPlayersHeader.innerHTML = '';
   gameInstance.players.forEach((p, idx) => {
+    if (p.kind === 'computer') return;
     const tab = document.createElement('div');
     tab.className = 'shop-player-tab';
     if (idx === shopActiveBuyerIdx) tab.classList.add('active');

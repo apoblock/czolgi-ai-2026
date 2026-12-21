@@ -82,6 +82,33 @@ describe('computer players', () => {
 
     expect(game.state).toBe('shop');
     expect(game.players[1].kind).toBe('computer');
+    expect(game.computerShopPurchases).toHaveLength(1);
+    expect(game.computerShopPurchases[0].playerIndex).toBe(1);
+    expect(game.computerShopPurchases[0].purchases.length).toBeGreaterThan(0);
+  });
+
+  it('keeps an all-computer shop open long enough to show purchases', () => {
+    const game = new Game();
+    game.numPlayersSetting = 2;
+    game.vehiclesPerPlayerSetting = 1;
+    game.placementTypeSetting = 'random';
+    game.lightningChance = 0;
+    game.initLobbyPlayers();
+    game.players[0].kind = 'computer';
+    game.players[0].aiLevel = 'shooter';
+    game.players[1].kind = 'computer';
+    game.players[1].aiLevel = 'cyborg';
+    game.startCampaign();
+
+    expect(game.state).toBe('shop');
+    expect(game.computerShopPurchases).toHaveLength(2);
+    expect(game.computerShopPurchases[0].purchases.length).toBeGreaterThan(0);
+
+    for (let i = 0; i < 80; i++) game.update(1 / 60);
+    expect(game.state).toBe('shop');
+
+    for (let i = 0; i < 200; i++) game.update(1 / 60);
+    expect(game.state).not.toBe('shop');
   });
 
   it('lets a computer vehicle fire on its turn', () => {
