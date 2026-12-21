@@ -740,7 +740,7 @@ export class Game {
       for (let j = 0; j < numSplits; j++) {
         // Fly upwards in a random direction
         const angle = -Math.PI / 2 + (Math.random() * Math.PI * 0.8 - Math.PI * 0.4);
-        const subSpeed = (100 + Math.random() * 80) * 0.7; // ~10% of shot power
+        const subSpeed = (100 + Math.random() * 80) * 0.7 * 1.25; // +25% cluster scatter range
         const subVx = Math.cos(angle) * subSpeed;
         const subVy = Math.sin(angle) * subSpeed;
 
@@ -984,13 +984,13 @@ export class Game {
             vehicle.y = targetY;
           }
 
-          // On ground. Check if tank is resting on a slope over 45 degrees
-          if (!vehicle.destroyed && vehicle.type === 'tank' && Math.abs(vehicle.groundAngle) > 45) {
+          // On ground. Slide until the dirt under the hull is no steeper than 60 degrees.
+          if (!vehicle.destroyed && vehicle.type === 'tank' && vehicle.isGroundSteeperThan45(this.terrain)) {
             anyVehicleMoving = true;
 
             // Slide down: groundAngle > 0 means slope goes down from left to right (so slide right: +1),
             // groundAngle < 0 means slope goes down from right to left (so slide left: -1)
-            const slideDir = vehicle.groundAngle > 0 ? 1 : -1;
+            const slideDir = vehicle.getSlideDirection(this.terrain);
             const slideSpeed = 60; // pixels per second
             vehicle.x += slideDir * slideSpeed * dt;
 
