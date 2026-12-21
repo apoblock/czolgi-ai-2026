@@ -3,6 +3,7 @@
 import { Terrain } from './Terrain';
 import { Vehicle } from '../entities/Vehicle';
 import { ActiveMissile } from './Weapons';
+import { GRAVITY, LIGHTNING_DAMAGE } from './constants';
 
 export interface DamageReport {
   vehicleId: string;
@@ -13,7 +14,7 @@ export interface DamageReport {
 }
 
 export class PhysicsEngine {
-  gravity: number = 280; // pixels / s^2
+  gravity: number = GRAVITY;
 
   // Check if a missile collides with terrain or any vehicle
   // Returns the vehicle collided with, or 'terrain', or null
@@ -164,7 +165,7 @@ export class PhysicsEngine {
           curY <= vehicle.y + vehicle.height + 10
         ) {
           // Lightning strike does massive damage!
-          const damage = 60;
+          const damage = LIGHTNING_DAMAGE;
           const wasDestroyedBefore = vehicle.destroyed;
           vehicle.takeDamage(damage);
           affectedVehicles.add(vehicle.id);

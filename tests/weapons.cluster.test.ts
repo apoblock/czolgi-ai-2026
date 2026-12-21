@@ -1,48 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { stubAudio } from './helpers';
 import { Game } from '../src/engine/Game';
 import { ActiveMissile } from '../src/engine/Weapons';
-
-function stubAudio() {
-  vi.stubGlobal('AudioContext', class {
-    state = 'running';
-    currentTime = 0;
-    destination = {};
-    sampleRate = 44100;
-    createOscillator() {
-      return {
-        type: 'sine',
-        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} },
-        connect() {},
-        start() {},
-        stop() {},
-      };
-    }
-    createGain() {
-      return {
-        gain: {
-          setValueAtTime() {},
-          exponentialRampToValueAtTime() {},
-          linearRampToValueAtTime() {},
-        },
-        connect() {},
-      };
-    }
-    createBuffer() {
-      return { getChannelData: () => new Float32Array(8) };
-    }
-    createBufferSource() {
-      return { buffer: null, connect() {}, start() {}, stop() {} };
-    }
-    createBiquadFilter() {
-      return {
-        type: 'lowpass',
-        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-        connect() {},
-      };
-    }
-    resume() {}
-  });
-}
 
 describe('cluster bomb', () => {
   beforeEach(() => {

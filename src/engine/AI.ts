@@ -2,6 +2,7 @@ import type { Game } from './Game';
 import type { Vehicle } from '../entities/Vehicle';
 import { physics } from './Physics';
 import { ActiveMissile, WEAPONS } from './Weapons';
+import { WIND_ACCEL } from './constants';
 
 export type PlayerKind = 'human' | 'computer';
 export type AiLevel = 'moron' | 'shooter' | 'cyborg';
@@ -84,7 +85,7 @@ export function simulateImpactX(
   const muzzle = muzzleFor(shooter, angle, groundAngle);
   const speed = game.shootingPowerToSpeed(power);
   const missile = new ActiveMissile(muzzle.x, muzzle.y, muzzle.vx * speed, muzzle.vy * speed, 'default', shooter.id);
-  const windAccel = wind * 0.22;
+  const windAccel = wind * WIND_ACCEL;
   const dt = 1 / 60;
 
   for (let i = 0; i < 480; i++) {

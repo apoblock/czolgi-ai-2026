@@ -1,6 +1,7 @@
 // Renderer Module - Handles canvas drawing, grid, particles, lightning, camera transforms, and HUD updates
 
 import { Game } from './Game';
+import { LASER_BEAM_FADE, LASER_BEAM_START_HALF, LASER_BEAM_WIDEN } from './constants';
 
 export class Renderer {
   canvas: HTMLCanvasElement;
@@ -191,9 +192,9 @@ export class Renderer {
     const length = Math.hypot(dx, dy) || 1;
     const nx = -dy / length;
     const ny = dx / length;
-    const startHalf = 7;
-    const endHalf = 7 + length * 0.02;
-    const fade = Math.min(1, this.game.laserBeamTimer / 0.45);
+    const startHalf = LASER_BEAM_START_HALF;
+    const endHalf = LASER_BEAM_START_HALF + length * LASER_BEAM_WIDEN;
+    const fade = Math.min(1, this.game.laserBeamTimer / LASER_BEAM_FADE);
 
     const drawWedge = (scale: number, fill: string, glow: boolean) => {
       const s = startHalf * scale;

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { stubAudio } from './helpers';
 import { Game } from '../src/engine/Game';
 import { Vehicle } from '../src/entities/Vehicle';
 
@@ -17,45 +18,7 @@ function startHotseatMatch(game: Game) {
 
 describe('P0 match rules', () => {
   beforeEach(() => {
-    vi.stubGlobal('AudioContext', class {
-      state = 'running';
-      currentTime = 0;
-      destination = {};
-      sampleRate = 44100;
-      createOscillator() {
-        return {
-          type: 'sine',
-          frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} },
-          connect() {},
-          start() {},
-          stop() {},
-        };
-      }
-      createGain() {
-        return {
-          gain: {
-            setValueAtTime() {},
-            exponentialRampToValueAtTime() {},
-            linearRampToValueAtTime() {},
-          },
-          connect() {},
-        };
-      }
-      createBuffer() {
-        return { getChannelData: () => new Float32Array(8) };
-      }
-      createBufferSource() {
-        return { buffer: null, connect() {}, start() {}, stop() {} };
-      }
-      createBiquadFilter() {
-        return {
-          type: 'lowpass',
-          frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-          connect() {},
-        };
-      }
-      resume() {}
-    });
+    stubAudio();
   });
 
   it('opens the shop before round 1 so players can gear up', () => {

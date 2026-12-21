@@ -18,6 +18,26 @@ import {
   planShot,
 } from './AI';
 import type { AiLevel, AiMemory, PlannedShot, PlayerKind, ShopPurchase } from './AI';
+import {
+  DEATH_EXPLOSION_DAMAGE,
+  DEATH_EXPLOSION_RADIUS,
+  DRAW_SURVIVAL_BONUS,
+  ELIMINATION_BONUS,
+  FALL_DAMAGE_PER_PIXEL,
+  FALL_DAMAGE_THRESHOLD,
+  HIT_MONEY_PER_HP,
+  KILL_BONUS,
+  LASER_BEAM_DURATION,
+  LASER_MAX_DISTANCE,
+  LIGHTNING_CHANCE,
+  LIGHTNING_DURATION,
+  MAX_SLOPE_DEG,
+  MAX_WIND,
+  REPLAY_DAMAGE_THRESHOLD,
+  ROUND_WIN_BONUS,
+  STARTING_MONEY,
+  WIND_ACCEL,
+} from './constants';
 
 export interface Player {
   index: number;
@@ -89,7 +109,7 @@ export class Game {
   vehiclesPerPlayerSetting: number = 2;
   totalRoundsSetting: number = 3;
   maxTurnsSetting: number = 0; // 0 is unlimited
-  startingMoneySetting: number = 5000;
+  startingMoneySetting: number = STARTING_MONEY;
   placementTypeSetting: 'random' | 'manual' = 'random';
 
   // Game lists
@@ -100,7 +120,7 @@ export class Game {
   state: GameState = 'lobby';
   currentRound: number = 1;
   currentTurnCount: number = 0;
-  wind: number = 0; // -100 (left) to 100 (right)
+  wind: number = 0; // -MAX_WIND (left) to MAX_WIND (right)
   
   // Turn structure
   activeVehicleIndex: number = 0;
@@ -118,7 +138,7 @@ export class Game {
   persistentTracers: { color: string; points: { x: number; y: number }[] }[] = [];
   laserBeam: { x1: number; y1: number; x2: number; y2: number } | null = null;
   laserBeamTimer: number = 0;
-  readonly laserBeamDuration: number = 3;
+  readonly laserBeamDuration: number = LASER_BEAM_DURATION;
   laserFocusVehicleId: string | null = null;
   pendingLaserSettle: boolean = false;
   laserSettleResume: 'resolve' | 'finish' | null = null;
@@ -132,7 +152,7 @@ export class Game {
   // Lightning tracking
   lightningPoints: { x: number; y: number }[] = [];
   lightningTimer: number = 0;
-  lightningDuration: number = 0.4; // seconds
+  lightningDuration: number = LIGHTNING_DURATION;
 
   // Replay System
   preShotState: SavedGameState | null = null;
@@ -155,7 +175,7 @@ export class Game {
 
   // After lightning, settling should advance the turn without counting a second turn.
   resolvingWeather: boolean = false;
-  lightningChance: number = 0.1;
+  lightningChance: number = LIGHTNING_CHANCE;
   lastRoundResult: RoundResult | null = null;
   lightningReplayCache: LightningReplayCache | null = null;
   isWeatherReplay: boolean = false;
@@ -175,7 +195,7 @@ export class Game {
   computerShopRevealTimer: number = 0;
   readonly computerShopRevealDuration: number = 3.5;
   readonly placementSpacing: number = 80;
-  readonly drawSurvivalBonus: number = 1000;
+  readonly drawSurvivalBonus: number = DRAW_SURVIVAL_BONUS;
 
   // UI update callbacks
   onStateChange: (state: GameState) => void = () => {};
@@ -453,8 +473,7 @@ export class Game {
   }
 
   randomizeWind() {
-    // Wind goes from -100 (left) to 100 (right)
-    this.wind = Math.round((Math.random() * 2 - 1) * 80);
+    this.wind = Math.round((Math.random() * 2 - 1) * MAX_WIND);
   }
 
   // Save full game state for replay tracking
@@ -519,7 +538,7 @@ export class Game {
       this.camera.shake(8);
 
       // Cast laser ray (infinite distance line in direction of vx, vy)
-      const maxDistance = 2000;
+      const maxDistance = LASER_MAX_DISTANCE;
       const endX = muzzle.x + muzzle.vx * maxDistance;
       const endY = muzzle.y + muzzle.vy * maxDistance;
 
@@ -618,7 +637,7 @@ export class Game {
   }
 
   shootingPowerToSpeed(power: number): number {
-    // Map 10-100 power to velocity range 120-450 pixels/sec
+    // Map 10-100 power to velocity range 136-460 pixels/sec
     return 100 + (power / 100) * 360;
   }
 
@@ -689,7 +708,7 @@ export class Game {
       return;
     }
 
-    const windAccel = this.wind * 0.22; // Scaled down so max wind shifts trajectory by max 2 vehicle widths (approx 50px)
+    const windAccel = this.wind * WIND_ACCEL;
     const gravityAccel = physics.gravity;
 
     // Record missile frame positions for Replay
@@ -778,8 +797,7 @@ export class Game {
         this.vehicles
       );
 
-      // If anyone is killed or took >30% damage, trigger replay!
-      if (reports.some(r => r.killed || r.damageDealt > 30)) {
+      if (reports.some(r => r.killed || r.damageDealt > REPLAY_DAMAGE_THRESHOLD)) {
         this.shouldTriggerAutoReplay = true;
       }
 
@@ -832,12 +850,10 @@ export class Game {
         continue;
       }
 
-      // Hits: $10 for every 1 HP damage dealt
-      let reward = report.damageDealt * 15;
+      let reward = report.damageDealt * HIT_MONEY_PER_HP;
 
-      // Kills: Extra $1500
       if (report.killed) {
-        reward += 1500;
+        reward += KILL_BONUS;
         
         // Check if player is completely eliminated (all their tanks dead)
         if (victim) {
@@ -845,7 +861,7 @@ export class Game {
           const playerTanksLeft = this.vehicles.filter(v => v.playerIndex === victimPlayerIdx && !v.destroyed);
           if (playerTanksLeft.length === 0) {
             // Eliminated player: Extra $2000
-            reward += 2000;
+            reward += ELIMINATION_BONUS;
           }
         }
       }
@@ -896,7 +912,7 @@ export class Game {
     audio.playExplosion();
     this.camera.shake(16);
 
-    const exRadius = 30; // Medium-heavy explosion
+    const exRadius = DEATH_EXPLOSION_RADIUS;
     const cy = v.y + v.height / 2;
 
     // Destroy terrain
@@ -927,7 +943,7 @@ export class Game {
       v.x,
       cy,
       exRadius,
-      60, // max damage
+      DEATH_EXPLOSION_DAMAGE,
       this.vehicles
     );
 
@@ -1024,10 +1040,8 @@ export class Game {
               audio.playFall();
               this.camera.shake(newSpeed * 0.04);
 
-              // Apply fall damage from the full drop, not just the last frame.
-              // E.g., damage is 0.4 per pixel of fall, above a threshold of 15px
-              if (fallDist > 20) {
-                const damage = Math.round((fallDist - 20) * 0.55);
+              if (fallDist > FALL_DAMAGE_THRESHOLD) {
+                const damage = Math.round((fallDist - FALL_DAMAGE_THRESHOLD) * FALL_DAMAGE_PER_PIXEL);
                 if (damage > 0) {
                   const wasDestroyedBefore = vehicle.destroyed;
                   vehicle.takeDamage(damage);
@@ -1051,7 +1065,7 @@ export class Game {
           }
 
           // On ground. Slide until the dirt under the hull is no steeper than 60 degrees.
-          if (!vehicle.destroyed && vehicle.type === 'tank' && vehicle.isGroundSteeperThan45(this.terrain)) {
+          if (!vehicle.destroyed && vehicle.type === 'tank' && vehicle.isGroundSteeperThan(this.terrain, MAX_SLOPE_DEG)) {
             anyVehicleMoving = true;
 
             // Slide down: groundAngle > 0 means slope goes down from left to right (so slide right: +1),
@@ -1496,7 +1510,7 @@ export class Game {
   applyLightningDamage(reports: DamageReport[]) {
     if (reports.length === 0) return;
 
-    if (reports.some(r => r.killed || r.damageDealt > 30)) {
+    if (reports.some(r => r.killed || r.damageDealt > REPLAY_DAMAGE_THRESHOLD)) {
       this.lightningReplayWorthy = true;
     }
 
@@ -1631,8 +1645,8 @@ export class Game {
     if (survivingPlayerIndices.size === 1) {
       const winnerIdx = Array.from(survivingPlayerIndices)[0];
       const winner = this.players[winnerIdx];
-      winner.money += 3000;
-      winner.score += 3000;
+      winner.money += ROUND_WIN_BONUS;
+      winner.score += ROUND_WIN_BONUS;
       winner.wins++;
       this.lastRoundResult = {
         kind: 'win',

@@ -1,49 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { stubAudio } from './helpers';
 import { Game } from '../src/engine/Game';
 import { Terrain } from '../src/engine/Terrain';
 import { Vehicle } from '../src/entities/Vehicle';
-
-function stubAudio() {
-  vi.stubGlobal('AudioContext', class {
-    state = 'running';
-    currentTime = 0;
-    destination = {};
-    sampleRate = 44100;
-    createOscillator() {
-      return {
-        type: 'sine',
-        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} },
-        connect() {},
-        start() {},
-        stop() {},
-      };
-    }
-    createGain() {
-      return {
-        gain: {
-          setValueAtTime() {},
-          exponentialRampToValueAtTime() {},
-          linearRampToValueAtTime() {},
-        },
-        connect() {},
-      };
-    }
-    createBuffer() {
-      return { getChannelData: () => new Float32Array(8) };
-    }
-    createBufferSource() {
-      return { buffer: null, connect() {}, start() {}, stop() {} };
-    }
-    createBiquadFilter() {
-      return {
-        type: 'lowpass',
-        frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-        connect() {},
-      };
-    }
-    resume() {}
-  });
-}
 
 function makeSlopeTerrain(): Terrain {
   const terrain = new Terrain(240, 180);
@@ -94,14 +53,14 @@ describe('tank crater settling', () => {
     game.vehicles = [tank];
 
     expect(tank.x).toBe(142);
-    expect(tank.isGroundSteeperThan45(terrain)).toBe(true);
+    expect(tank.isGroundSteeperThan(terrain, 60)).toBe(true);
 
     settle(game);
 
     expect(tank.x).toBeGreaterThan(110);
     expect(tank.x).toBeLessThan(126);
     expect(Math.abs(tank.groundAngle)).toBeLessThanOrEqual(60);
-    expect(tank.isGroundSteeperThan45(terrain)).toBe(false);
+    expect(tank.isGroundSteeperThan(terrain, 60)).toBe(false);
     expect(game.isVehiclesFalling).toBe(false);
   });
 });

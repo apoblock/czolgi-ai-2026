@@ -1,6 +1,7 @@
 // Vehicle Entity - Base class for Tanks and Bunkers
 
 import { Terrain } from '../engine/Terrain';
+import { MAX_SLOPE_DEG } from '../engine/constants';
 
 export type VehicleType = 'tank' | 'bunker';
 
@@ -127,11 +128,11 @@ export class Vehicle {
     return maxStep;
   }
 
-  static readonly MAX_SLOPE_DEG = 60;
+  static readonly MAX_SLOPE_DEG = MAX_SLOPE_DEG;
 
-  isGroundSteeperThan45(terrain: Terrain): boolean {
+  isGroundSteeperThan(terrain: Terrain, degree: number): boolean {
     this.updateGroundAngle(terrain);
-    if (Math.abs(this.groundAngle) > Vehicle.MAX_SLOPE_DEG) return true;
+    if (Math.abs(this.groundAngle) > degree) return true;
     if (this.getMaxGroundStep(terrain) <= 1) return false;
 
     // Pixel craters can leave 2px wall steps under the tracks. A tank is settled
