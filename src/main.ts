@@ -197,6 +197,7 @@ gameInstance.onStateChange = (state: GameState) => {
     buildMatchOverUI();
   }
 };
+gameInstance.onStateChange(gameInstance.state);
 
 // Sync controls logic
 function toggleHUDControlsEnabled(enabled: boolean) {
@@ -760,7 +761,6 @@ document.addEventListener('keydown', (e) => {
       currentActivePlayer.money += 10000;
       
       Object.keys(WEAPONS).forEach(wId => {
-        v.weapons[wId] = (v.weapons[wId] || 0) + 5;
         gameInstance.playerWeaponsStock[currentActivePlayer.index][wId] = (gameInstance.playerWeaponsStock[currentActivePlayer.index][wId] || 0) + 5;
       });
       syncHUDControlsFromActiveVehicle();
