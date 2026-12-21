@@ -236,6 +236,8 @@ p {
 }
 
 .player-num-tag {
+  flex: 0 0 32px;
+  width: 32px;
   font-family: var(--font-title);
   font-weight: 800;
   font-size: 1.1rem;
@@ -243,6 +245,25 @@ p {
 
 .player-setup-card input[type="text"] {
   flex: 1;
+  min-width: 120px;
+}
+
+.player-setup-card select {
+  flex: 0 0 150px;
+  width: 150px;
+  padding: 8px 10px;
+  background: rgba(10, 10, 15, 0.8);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: #fff;
+  font-family: var(--font-body);
+}
+
+.hud-ai-status {
+  min-height: 1.1em;
+  color: var(--primary-color);
+  font-family: var(--font-hud);
+  font-size: 0.85rem;
 }
 
 .color-picker-wrapper {
@@ -263,6 +284,10 @@ p {
   border-color: #fff;
   transform: scale(1.15);
   box-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
+}
+
+.color-dot.taken {
+  opacity: 0.45;
 }
 
 .lobby-columns {

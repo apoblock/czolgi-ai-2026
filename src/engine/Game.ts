@@ -10,6 +10,14 @@ import type { WeaponDef } from './Weapons';
 import { ParticleSystem } from './Particle';
 import { Camera } from './Camera';
 import { audio } from '../audio';
+import {
+  autoBuyLoadout,
+  choosePlacementX,
+  chooseTarget,
+  planMove,
+  planShot,
+} from './AI';
+import type { AiLevel, AiMemory, PlannedShot, PlayerKind } from './AI';
 
 export interface Player {
   index: number;
@@ -18,6 +26,8 @@ export interface Player {
   money: number;
   score: number;
   wins: number;
+  kind: PlayerKind;
+  aiLevel: AiLevel;
 }
 
 export type GameState = 
@@ -147,6 +157,13 @@ export class Game {
   shotSettledThisTurn: boolean = false;
   lightningReplayWorthy: boolean = false;
   replayRestoreState: SavedGameState | null = null;
+  aiActionDelay: number = 1;
+  aiMemory: Record<string, AiMemory> = {};
+  aiPhase: 'idle' | 'target' | 'move' | 'aim' | 'fire' = 'idle';
+  aiPhaseTimer: number = 0;
+  aiStatusText: string = '';
+  aiPlannedShot: PlannedShot | null = null;
+  aiMoveQueue: number[] = [];
   readonly placementSpacing: number = 80;
   readonly drawSurvivalBonus: number = 1000;
 
@@ -173,7 +190,9 @@ export class Game {
         color: colors[i],
         money: this.startingMoneySetting,
         score: 0,
-        wins: 0
+        wins: 0,
+        kind: 'human',
+        aiLevel: 'shooter'
       });
     }
   }
@@ -182,9 +201,12 @@ export class Game {
   startCampaign() {
     this.currentRound = 1;
     this.vehicles = [];
+    this.aiMemory = {};
+    this.prepareShop();
     this.state = 'shop';
     this.onStateChange(this.state);
     this.onUIUpdate();
+    this.maybeAutoCloseShop();
   }
 
   // Setup round
@@ -205,6 +227,7 @@ export class Game {
       this.state = 'placement';
       this.camera.focusOn(this.width / 2, this.height / 2, 1.0);
       this.onStateChange(this.state);
+      this.autoPlaceComputerVehicles();
     } else {
       this.placeVehiclesRandomly();
       this.initializeTurnOrder();
@@ -212,6 +235,7 @@ export class Game {
       this.showTurnIndicator = true;
       this.camera.focusOn(this.activeVehicle!.x, this.activeVehicle!.y, 1.6);
       this.onStateChange(this.state);
+      this.beginComputerTurnIfNeeded();
     }
     
     this.onUIUpdate();
@@ -282,9 +306,11 @@ export class Game {
       this.state = 'play';
       this.camera.focusOn(this.activeVehicle!.x, this.activeVehicle!.y, 1.6);
       this.onStateChange(this.state);
+      this.beginComputerTurnIfNeeded();
     } else {
       // Focus on center to let next player place
       this.camera.focusOn(this.width / 2, this.height / 2, 1.0);
+      this.autoPlaceComputerVehicles();
     }
 
     this.onUIUpdate();
@@ -616,7 +642,9 @@ export class Game {
     this.camera.update(dt);
     this.particles.update(dt);
 
-    if (this.state === 'firing') {
+    if (this.state === 'play') {
+      this.updateComputerTurn(dt);
+    } else if (this.state === 'firing') {
       this.simulateMissiles(dt);
     } else if (this.state === 'falling') {
       this.simulateGravityAndFalls(dt);
@@ -674,6 +702,7 @@ export class Game {
       // Physics update
       const active = missile.update(dt, windAccel, gravityAccel, this.width, this.height);
       if (!active) {
+        this.recordComputerImpact(missile.ownerVehicleId, missile.x);
         this.missiles.splice(i, 1);
         continue;
       }
@@ -693,6 +722,8 @@ export class Game {
     
     audio.playExplosion();
     this.camera.shake(weapon.radius * 0.4);
+
+    this.recordComputerImpact(missile.ownerVehicleId, missile.x);
 
     // Record explosion event for Replay
     this.recordedEvents.push({
@@ -1473,6 +1504,7 @@ export class Game {
         this.camera.focusOn(v.x, v.y, 1.6);
         this.onStateChange(this.state);
         this.onUIUpdate();
+        this.beginComputerTurnIfNeeded();
         return;
       }
       attempts++;
@@ -1524,11 +1556,13 @@ export class Game {
     if (this.currentRound >= this.totalRoundsSetting) {
       this.state = 'match-over';
     } else {
+      this.prepareShop();
       this.state = 'shop';
     }
 
     this.onStateChange(this.state);
     this.onUIUpdate();
+    this.maybeAutoCloseShop();
   }
 
   // Complete intermission and proceed
@@ -1557,6 +1591,165 @@ export class Game {
     this.state = 'lobby';
     this.initLobbyPlayers();
     this.onStateChange(this.state);
+  }
+
+  isComputerPlayer(playerIndex: number): boolean {
+    return this.players[playerIndex]?.kind === 'computer';
+  }
+
+  isComputerTurn(): boolean {
+    return !!this.activeVehicle && this.isComputerPlayer(this.activeVehicle.playerIndex);
+  }
+
+  prepareShop() {
+    for (const player of this.players) {
+      if (player.kind === 'computer') {
+        autoBuyLoadout(this, player.index);
+      }
+    }
+  }
+
+  maybeAutoCloseShop() {
+    if (this.state !== 'shop') return;
+    if (this.players.length > 0 && this.players.every(player => player.kind === 'computer')) {
+      this.closeShopAndStart();
+    }
+  }
+
+  autoPlaceComputerVehicles() {
+    while (this.state === 'placement' && this.currentPlacementIdx < this.placementList.length) {
+      const current = this.placementList[this.currentPlacementIdx];
+      if (!this.isComputerPlayer(current.playerIndex)) break;
+      this.placeVehicleManual(choosePlacementX(this));
+    }
+  }
+
+  beginComputerTurnIfNeeded() {
+    if (this.state === 'play' && this.isComputerTurn()) {
+      this.beginComputerTurn();
+    } else {
+      this.aiPhase = 'idle';
+      this.aiStatusText = '';
+      this.onUIUpdate();
+    }
+  }
+
+  beginComputerTurn() {
+    if (!this.activeVehicle || !this.isComputerTurn()) return;
+    this.aiPhase = 'target';
+    this.aiPhaseTimer = 0;
+    this.aiPlannedShot = null;
+    this.aiMoveQueue = [];
+    this.aiStatusText = `${this.players[this.activeVehicle.playerIndex].name} is choosing a target`;
+    this.onUIUpdate();
+    if (this.aiActionDelay <= 0) {
+      this.advanceComputerPhase();
+    }
+  }
+
+  updateComputerTurn(dt: number) {
+    if (!this.isComputerTurn() || this.aiPhase === 'idle') return;
+
+    if (this.aiPhase === 'move' && this.aiMoveQueue.length > 0 && this.activeVehicle) {
+      const dir = this.aiMoveQueue.shift() as -1 | 1;
+      this.activeVehicle.move(dir, this.terrain);
+      this.camera.focusOn(this.activeVehicle.x, this.activeVehicle.y, 1.6);
+      this.onUIUpdate();
+    }
+
+    this.aiPhaseTimer += dt;
+    if (this.aiPhaseTimer < this.aiActionDelay) return;
+    this.advanceComputerPhase();
+  }
+
+  advanceComputerPhase() {
+    if (!this.activeVehicle || !this.isComputerTurn()) return;
+    const shooter = this.activeVehicle;
+    const player = this.players[shooter.playerIndex];
+    const memory = this.aiMemory[shooter.id] || null;
+
+    if (this.aiPhase === 'target') {
+      const target = chooseTarget(this, shooter, memory?.targetId ?? null, player.aiLevel);
+      if (!target) {
+        this.finalizeTurn();
+        return;
+      }
+      this.aiMemory[shooter.id] = {
+        targetId: target.id,
+        lastAngle: memory?.lastAngle ?? shooter.cannonAngle,
+        lastPower: memory?.lastPower ?? shooter.shootingPower,
+        lastImpactX: memory?.targetId === target.id ? memory.lastImpactX : null,
+        lastWind: memory?.lastWind ?? this.wind,
+        lastShooterX: memory?.lastShooterX ?? shooter.x,
+        lastTargetX: memory?.lastTargetX ?? target.x,
+        lastGroundAngle: memory?.lastGroundAngle ?? shooter.groundAngle,
+        shotsFired: memory?.targetId === target.id ? memory.shotsFired : 0,
+      };
+      this.aiStatusText = `${player.name} is targeting ${target.playerName}`;
+      this.aiPhase = 'move';
+      this.aiPhaseTimer = 0;
+      this.aiMoveQueue = planMove(this, shooter, target, player.aiLevel);
+      this.onUIUpdate();
+      if (this.aiActionDelay <= 0) this.advanceComputerPhase();
+      return;
+    }
+
+    if (this.aiPhase === 'move') {
+      while (this.aiMoveQueue.length > 0) {
+        const dir = this.aiMoveQueue.shift() as -1 | 1;
+        shooter.move(dir, this.terrain);
+      }
+      this.aiStatusText = `${player.name} is aiming`;
+      this.aiPhase = 'aim';
+      this.aiPhaseTimer = 0;
+      const target = this.vehicles.find(v => v.id === this.aiMemory[shooter.id]?.targetId) || null;
+      if (target) {
+        this.aiPlannedShot = planShot(this, shooter, target, this.aiMemory[shooter.id], player.aiLevel);
+        shooter.cannonAngle = Math.round(this.aiPlannedShot.angle);
+        shooter.shootingPower = Math.round(this.aiPlannedShot.power);
+        shooter.selectedWeaponId = this.aiPlannedShot.weaponId;
+      }
+      this.onUIUpdate();
+      if (this.aiActionDelay <= 0) this.advanceComputerPhase();
+      return;
+    }
+
+    if (this.aiPhase === 'aim') {
+      this.aiStatusText = `${player.name} is firing`;
+      this.aiPhase = 'fire';
+      this.aiPhaseTimer = 0;
+      this.onUIUpdate();
+      if (this.aiActionDelay <= 0) this.advanceComputerPhase();
+      return;
+    }
+
+    if (this.aiPhase === 'fire') {
+      const shot = this.aiPlannedShot;
+      const memoryNow = this.aiMemory[shooter.id];
+      if (shot && memoryNow) {
+        memoryNow.lastAngle = shot.angle;
+        memoryNow.lastPower = shot.power;
+        memoryNow.lastWind = this.wind;
+        memoryNow.lastShooterX = shooter.x;
+        memoryNow.lastGroundAngle = shooter.groundAngle;
+        memoryNow.shotsFired += 1;
+        const target = this.vehicles.find(v => v.id === memoryNow.targetId);
+        if (target) memoryNow.lastTargetX = target.x;
+        shooter.cannonAngle = Math.round(shot.angle);
+        shooter.shootingPower = Math.round(shot.power);
+        this.fireWeapon(shot.weaponId);
+      } else {
+        this.finalizeTurn();
+      }
+      this.aiPhase = 'idle';
+    }
+  }
+
+  recordComputerImpact(ownerVehicleId: string, impactX: number) {
+    const memory = this.aiMemory[ownerVehicleId];
+    if (memory) {
+      memory.lastImpactX = impactX;
+    }
   }
 }
 export const gameInstance = new Game();

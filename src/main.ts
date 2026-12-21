@@ -42,6 +42,7 @@ const windText = document.getElementById('hud-wind-text') as HTMLSpanElement;
 const windSockCanvas = document.getElementById('wind-sock-canvas') as HTMLCanvasElement;
 const turnCountText = document.getElementById('hud-turn-count') as HTMLSpanElement;
 const roundCountText = document.getElementById('hud-round-count') as HTMLSpanElement;
+const aiStatusText = document.getElementById('hud-ai-status') as HTMLDivElement;
 
 // Gameplay Controls
 const sliderAngle = document.getElementById('control-angle') as HTMLInputElement;
@@ -131,25 +132,69 @@ function rebuildLobbyPlayers() {
     colors.forEach(color => {
       const dot = document.createElement('div');
       dot.className = 'color-dot';
+      dot.dataset.color = color;
       dot.style.backgroundColor = color;
       if (player.color === color) dot.classList.add('selected');
 
       dot.addEventListener('click', () => {
+        if (player.color === color) return;
+
         audio.playSelect();
-        // Remove selection from others
-        pickerWrapper.querySelectorAll('.color-dot').forEach(d => d.classList.remove('selected'));
-        dot.classList.add('selected');
+        const other = gameInstance.players.find(candidate => candidate.index !== player.index && candidate.color === color);
+        if (other) {
+          other.color = player.color;
+        }
         player.color = color;
-        label.style.color = color;
+        syncLobbyColorAvailability();
       });
 
       pickerWrapper.appendChild(dot);
     });
 
+    const roleSelect = document.createElement('select');
+    roleSelect.innerHTML = [
+      '<option value="human">Human</option>',
+      '<option value="moron">AI - Moron</option>',
+      '<option value="shooter">AI - Shooter</option>',
+      '<option value="cyborg">SI - Cyborg</option>',
+    ].join('');
+    roleSelect.value = player.kind === 'human' ? 'human' : player.aiLevel;
+
+    roleSelect.addEventListener('change', () => {
+      if (roleSelect.value === 'human') {
+        player.kind = 'human';
+        return;
+      }
+      player.kind = 'computer';
+      player.aiLevel = roleSelect.value as 'moron' | 'shooter' | 'cyborg';
+    });
+
     card.appendChild(label);
     card.appendChild(inputName);
+    card.appendChild(roleSelect);
     card.appendChild(pickerWrapper);
     playersSetupList.appendChild(card);
+  });
+
+  syncLobbyColorAvailability();
+}
+
+function syncLobbyColorAvailability() {
+  const cards = playersSetupList.querySelectorAll('.player-setup-card');
+  cards.forEach((card, idx) => {
+    const player = gameInstance.players[idx];
+    if (!player) return;
+
+    const label = card.querySelector('.player-num-tag') as HTMLSpanElement | null;
+    if (label) label.style.color = player.color;
+
+    card.querySelectorAll('.color-dot').forEach(dotEl => {
+      const dot = dotEl as HTMLDivElement;
+      const color = dot.dataset.color;
+      const takenByOther = gameInstance.players.some(other => other.index !== player.index && other.color === color);
+      dot.classList.toggle('selected', player.color === color);
+      dot.classList.toggle('taken', takenByOther);
+    });
   });
 }
 
@@ -178,8 +223,7 @@ gameInstance.onStateChange = (state: GameState) => {
     renderer.updateTerrainCanvas();
   } else if (state === 'play') {
     gameHUD.classList.remove('hidden');
-    // Re-enable HUD controls
-    toggleHUDControlsEnabled(true);
+    toggleHUDControlsEnabled(!gameInstance.isComputerTurn());
     // Sync HUD inputs with active tank values
     syncHUDControlsFromActiveVehicle();
     renderer.updateTerrainCanvas();
@@ -329,6 +373,7 @@ document.addEventListener('click', () => {
 
 // HUD Sliders logic
 sliderAngle.addEventListener('input', () => {
+  if (gameInstance.isComputerTurn()) return;
   const val = parseInt(sliderAngle.value);
   valAngleText.innerText = val.toString();
   if (gameInstance.activeVehicle) {
@@ -338,6 +383,7 @@ sliderAngle.addEventListener('input', () => {
 });
 
 sliderPower.addEventListener('input', () => {
+  if (gameInstance.isComputerTurn()) return;
   const val = parseInt(sliderPower.value);
   valPowerText.innerText = val.toString();
   if (gameInstance.activeVehicle) {
@@ -377,7 +423,7 @@ window.addEventListener('pointerup', stopHoldMove);
 window.addEventListener('pointercancel', stopHoldMove);
 
 function moveVehicle(dir: -1 | 1) {
-  if (gameInstance.state !== 'play' || !gameInstance.activeVehicle) return;
+  if (gameInstance.state !== 'play' || !gameInstance.activeVehicle || gameInstance.isComputerTurn()) return;
   gameInstance.showTurnIndicator = false;
   const success = gameInstance.activeVehicle.move(dir, gameInstance.terrain);
   if (success) {
@@ -389,12 +435,14 @@ function moveVehicle(dir: -1 | 1) {
 
 // Skip Turn action
 btnSkipTurn.addEventListener('click', () => {
+  if (gameInstance.isComputerTurn()) return;
   audio.playSelect();
   gameInstance.finalizeTurn();
 });
 
 // Fire weapon
 btnFire.addEventListener('click', () => {
+  if (gameInstance.isComputerTurn()) return;
   gameInstance.fireWeapon(selectedWeaponId);
 });
 
@@ -489,6 +537,11 @@ gameInstance.onUIUpdate = () => {
     const turnsMax = gameInstance.maxTurnsSetting;
     turnCountText.innerText = `${gameInstance.currentTurnCount}/${turnsMax === 0 ? '∞' : turnsMax}`;
     roundCountText.innerText = `${gameInstance.currentRound}/${gameInstance.totalRoundsSetting}`;
+    if (aiStatusText) aiStatusText.innerText = gameInstance.aiStatusText;
+    if (gameInstance.state === 'play') {
+      toggleHUDControlsEnabled(!gameInstance.isComputerTurn());
+      syncHUDControlsFromActiveVehicle();
+    }
   } else if (gameInstance.state === 'placement') {
     const currentPl = gameInstance.placementList[gameInstance.currentPlacementIdx];
     if (currentPl) {
@@ -504,10 +557,21 @@ gameInstance.onUIUpdate = () => {
 };
 
 // --- INTERMISSION SHOP ---
+function nextHumanBuyer(fromIdx: number): number {
+  for (let idx = fromIdx; idx < gameInstance.players.length; idx++) {
+    if (gameInstance.players[idx].kind !== 'computer') return idx;
+  }
+  return gameInstance.players.length;
+}
+
 function buildShopUI() {
-  shopActiveBuyerIdx = 0;
+  shopActiveBuyerIdx = nextHumanBuyer(0);
   const openingShop = gameInstance.vehicles.length === 0;
   shopHeading.innerText = openingShop ? 'GEAR UP' : 'ROUND OVER';
+  if (shopActiveBuyerIdx >= gameInstance.players.length) {
+    gameInstance.closeShopAndStart();
+    return;
+  }
   
   // Render scoreboard
   shopScoreboard.innerHTML = `
@@ -573,7 +637,7 @@ function buildShopTabs() {
   shopActiveBuyerName.style.color = activeBuyer.color;
 
   // Change next button text based on buyer
-  if (shopActiveBuyerIdx === gameInstance.players.length - 1) {
+  if (nextHumanBuyer(shopActiveBuyerIdx + 1) >= gameInstance.players.length) {
     btnNextRound.innerText = gameInstance.vehicles.length === 0 ? 'Start Round' : 'Ready for Next Round';
   } else {
     btnNextRound.innerText = 'Next Buyer';
@@ -646,13 +710,12 @@ function buildShopCatalog() {
 
 btnNextRound.addEventListener('click', () => {
   audio.playSelect();
-  if (shopActiveBuyerIdx < gameInstance.players.length - 1) {
-    // Next buyer tab
-    shopActiveBuyerIdx++;
+  const nextBuyer = nextHumanBuyer(shopActiveBuyerIdx + 1);
+  if (nextBuyer < gameInstance.players.length) {
+    shopActiveBuyerIdx = nextBuyer;
     buildShopTabs();
     buildShopCatalog();
   } else {
-    // Close shop, start round
     gameInstance.closeShopAndStart();
   }
 });
@@ -753,7 +816,7 @@ gameInstance.onShowScoreboard = (reports) => {
 
 // --- KEYBOARD LISTENERS FOR HOTKEYS ---
 document.addEventListener('keydown', (e) => {
-  if (gameInstance.state !== 'play' || !gameInstance.activeVehicle) return;
+  if (gameInstance.state !== 'play' || !gameInstance.activeVehicle || gameInstance.isComputerTurn()) return;
 
   // Clear turn indicator arrow when any control key is pressed
   gameInstance.showTurnIndicator = false;
