@@ -154,9 +154,9 @@ export class Vehicle {
     return leftH > rightH ? -1 : 1;
   }
 
-  // Calculate and update the tank tilt angle based on the terrain heights below its edges
+  // Calculate and update the hull tilt angle based on the terrain heights below its edges
   updateGroundAngle(terrain: Terrain) {
-    if (this.destroyed || this.type === 'bunker') {
+    if (this.destroyed) {
       this.groundAngle = 0;
       return;
     }
