@@ -116,6 +116,12 @@ export class Game {
 
   // Tracer persistent paths
   persistentTracers: { color: string; points: { x: number; y: number }[] }[] = [];
+  laserBeam: { x1: number; y1: number; x2: number; y2: number } | null = null;
+  laserBeamTimer: number = 0;
+  readonly laserBeamDuration: number = 3;
+  laserFocusVehicleId: string | null = null;
+  pendingLaserSettle: boolean = false;
+  laserSettleResume: 'resolve' | 'finish' | null = null;
 
   // Fall tracking
   isTerrainFalling: boolean = false;
@@ -219,6 +225,10 @@ export class Game {
     this.vehicles = [];
     this.missiles = [];
     this.persistentTracers = [];
+    this.clearLaserBeam();
+    this.pendingLaserSettle = false;
+    this.laserSettleResume = null;
+    this.laserFocusVehicleId = null;
     this.particles.clear();
     this.currentTurnCount = 0;
     this.randomizeWind();
@@ -492,6 +502,8 @@ export class Game {
     this.resolvingWeather = false;
     this.shotSettledThisTurn = false;
     this.lightningReplayWorthy = false;
+    this.pendingLaserSettle = false;
+    this.laserSettleResume = null;
 
     // Decrement the shared player stock once
     if (weaponId !== 'default') {
@@ -528,6 +540,7 @@ export class Game {
         radius: weapon.radius,
         points: [{ x: muzzle.x, y: muzzle.y }, { x: endX, y: endY }]
       });
+      this.showLaserBeam(muzzle.x, muzzle.y, endX, endY);
 
       // Spawn glowing beam particles
       for (let d = 0; d < 1200; d += 15) {
@@ -542,7 +555,7 @@ export class Game {
       // Check damage along ray
       const reports: DamageReport[] = [];
       for (const v of this.vehicles) {
-        if (v.destroyed) continue;
+        if (v.destroyed || v.id === this.activeVehicle.id) continue;
         
         // Calculate distance from v to line segment
         const dist = this.pointToLineDistance(v.x, v.y + v.height / 2, muzzle.x, muzzle.y, endX, endY);
@@ -575,7 +588,7 @@ export class Game {
       // Transition straight to gravity resolution
       this.state = 'falling';
       this.isTerrainFalling = true;
-      this.camera.focusOn(muzzle.x + muzzle.vx * 300, muzzle.y + muzzle.vy * 300, 1.2);
+      this.focusLaserShooter();
     } else {
       // Normal projectile physics
       audio.playShoot();
@@ -645,6 +658,7 @@ export class Game {
 
     this.camera.update(dt);
     this.particles.update(dt);
+    this.updateLaserBeam(dt);
 
     if (this.state === 'shop') {
       this.updateComputerShopReveal(dt);
@@ -1104,6 +1118,11 @@ export class Game {
 
       if (!anyVehicleMoving) {
         this.isVehiclesFalling = false;
+
+        if (this.pendingLaserSettle) {
+          this.focusLaserShooter();
+          return;
+        }
         
         // Both terrain and vehicles are completely settled!
         // Resolve Replay or Next Turn
@@ -1128,19 +1147,14 @@ export class Game {
           }
         }
 
-        if (this.resolvingWeather) {
-          if (this.shotSettledThisTurn && this.shouldTriggerAutoReplay) {
-            this.startReplayPlayback();
-          } else if (this.shouldReplayLightning()) {
-            this.startWeatherReplay();
-          } else {
-            this.finishSettling();
-          }
-        } else if (this.shouldTriggerAutoReplay) {
-          this.startReplayPlayback();
-        } else {
-          this.finishSettling();
+        if (this.laserBeam) {
+          this.pendingLaserSettle = true;
+          this.laserSettleResume = 'resolve';
+          this.focusLaserShooter();
+          return;
         }
+
+        this.resolveSettledShot();
       }
     }
   }
@@ -1150,6 +1164,64 @@ export class Game {
     this.vehicleFallStarts = {};
     for (const vehicle of this.vehicles) {
       this.vehicleFallSpeeds[vehicle.id] = 0;
+    }
+  }
+
+  showLaserBeam(x1: number, y1: number, x2: number, y2: number) {
+    this.laserBeam = { x1, y1, x2, y2 };
+    this.laserBeamTimer = this.laserBeamDuration;
+    if (this.activeVehicle) {
+      this.laserFocusVehicleId = this.activeVehicle.id;
+    }
+  }
+
+  clearLaserBeam() {
+    this.laserBeam = null;
+    this.laserBeamTimer = 0;
+  }
+
+  focusLaserShooter() {
+    if (!this.laserFocusVehicleId) return;
+    const shooter = this.vehicles.find(vehicle => vehicle.id === this.laserFocusVehicleId);
+    if (shooter) {
+      this.camera.focusOn(shooter.x, shooter.y, 1.6);
+    }
+  }
+
+  updateLaserBeam(dt: number) {
+    if (this.laserBeam) {
+      this.focusLaserShooter();
+      this.laserBeamTimer -= dt;
+      if (this.laserBeamTimer <= 0) {
+        this.clearLaserBeam();
+      }
+    }
+
+    if (!this.laserBeam && this.pendingLaserSettle) {
+      const resume = this.laserSettleResume;
+      this.pendingLaserSettle = false;
+      this.laserSettleResume = null;
+      if (resume === 'finish') {
+        this.finishSettling();
+      } else {
+        this.resolveSettledShot();
+      }
+    }
+  }
+
+  resolveSettledShot() {
+    if (this.resolvingWeather) {
+      if (this.shotSettledThisTurn && this.shouldTriggerAutoReplay) {
+        this.startReplayPlayback();
+      } else if (this.shouldReplayLightning()) {
+        this.startWeatherReplay();
+      } else {
+        this.finishSettling();
+      }
+    } else if (this.shouldTriggerAutoReplay) {
+      this.startReplayPlayback();
+    } else {
+      this.finishSettling();
     }
   }
 
@@ -1175,6 +1247,9 @@ export class Game {
     }
 
     this.replayRestoreState = this.saveState();
+    this.shouldTriggerAutoReplay = false;
+    this.pendingLaserSettle = false;
+    this.laserSettleResume = null;
 
     // Set state to replay
     this.state = 'replay';
@@ -1186,6 +1261,7 @@ export class Game {
     // Load pre-shot state
     this.restoreState(this.preShotState);
     this.particles.clear();
+    this.clearLaserBeam();
     this.onStateChange(this.state);
   }
 
@@ -1212,6 +1288,11 @@ export class Game {
   }
 
   updateReplay(dt: number) {
+    if (this.pendingLaserSettle) {
+      this.focusLaserShooter();
+      return;
+    }
+
     if (this.isReplaySkipRequested) {
       this.stopReplayPlayback();
       return;
@@ -1271,6 +1352,7 @@ export class Game {
             const pts = event.points || [];
             if (pts.length >= 2) {
               this.terrain.drillLine(pts[0].x, pts[0].y, pts[1].x, pts[1].y, event.radius);
+              this.showLaserBeam(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
               for (let d = 0; d < 1200; d += 30) {
                 const dx = pts[1].x - pts[0].x;
                 const dy = pts[1].y - pts[0].y;
@@ -1306,7 +1388,7 @@ export class Game {
 
       // 2. Wait for a post-explosion delay so particles can be seen
       this.replayDelayTimer += dt;
-      if (this.replayDelayTimer >= 1.2) {
+      if (this.replayDelayTimer >= 1.2 && !this.laserBeam) {
         this.stopReplayPlayback();
       }
     }
@@ -1336,6 +1418,15 @@ export class Game {
   }
 
   finishSettling() {
+    if (this.laserBeam) {
+      this.pendingLaserSettle = true;
+      this.laserSettleResume = 'finish';
+      this.focusLaserShooter();
+      return;
+    }
+    this.pendingLaserSettle = false;
+    this.laserSettleResume = null;
+    this.laserFocusVehicleId = null;
     if (this.resolvingWeather) {
       this.resolveWeatherAndAdvance();
       return;

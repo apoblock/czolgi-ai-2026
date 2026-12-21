@@ -182,6 +182,42 @@ export class Renderer {
     this.ctx.restore();
   }
 
+  drawLaserBeam() {
+    const beam = this.game.laserBeam;
+    if (!beam || this.game.laserBeamTimer <= 0) return;
+
+    const dx = beam.x2 - beam.x1;
+    const dy = beam.y2 - beam.y1;
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = -dy / length;
+    const ny = dx / length;
+    const startHalf = 7;
+    const endHalf = 7 + length * 0.02;
+    const fade = Math.min(1, this.game.laserBeamTimer / 0.45);
+
+    const drawWedge = (scale: number, fill: string, glow: boolean) => {
+      const s = startHalf * scale;
+      const e = endHalf * scale;
+      this.ctx.fillStyle = fill;
+      this.ctx.shadowBlur = glow ? 18 : 0;
+      this.ctx.shadowColor = '#00ffff';
+      this.ctx.beginPath();
+      this.ctx.moveTo(beam.x1 + nx * s, beam.y1 + ny * s);
+      this.ctx.lineTo(beam.x2 + nx * e, beam.y2 + ny * e);
+      this.ctx.lineTo(beam.x2 - nx * e, beam.y2 - ny * e);
+      this.ctx.lineTo(beam.x1 - nx * s, beam.y1 - ny * s);
+      this.ctx.closePath();
+      this.ctx.fill();
+    };
+
+    this.ctx.save();
+    this.ctx.globalAlpha = fade;
+    drawWedge(1.35, 'rgba(0, 255, 255, 0.38)', true);
+    drawWedge(0.72, 'rgba(180, 255, 255, 0.85)', false);
+    drawWedge(0.28, '#ffffff', false);
+    this.ctx.restore();
+  }
+
   // Draw visual helper overlay when placing vehicles manually
   drawPlacementHelper(mouseX: number) {
     if (this.game.state !== 'placement') return;
@@ -303,6 +339,9 @@ export class Renderer {
 
     // 7. Draw Lightning bolt
     this.drawLightning();
+
+    // 8. Draw lingering laser ray
+    this.drawLaserBeam();
 
     // 8. Draw placement guide
     this.drawPlacementHelper(mouseX);
