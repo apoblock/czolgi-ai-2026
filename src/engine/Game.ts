@@ -542,16 +542,6 @@ export class Game {
       const endX = muzzle.x + muzzle.vx * maxDistance;
       const endY = muzzle.y + muzzle.vy * maxDistance;
 
-      // Drill terrain
-      this.terrain.drillLine(
-        Math.round(muzzle.x),
-        Math.round(muzzle.y),
-        Math.round(endX),
-        Math.round(endY),
-        weapon.radius
-      );
-
-      // Record event
       this.recordedEvents.push({
         type: 'laser',
         x: muzzle.x,
@@ -559,17 +549,7 @@ export class Game {
         radius: weapon.radius,
         points: [{ x: muzzle.x, y: muzzle.y }, { x: endX, y: endY }]
       });
-      this.showLaserBeam(muzzle.x, muzzle.y, endX, endY);
-
-      // Spawn glowing beam particles
-      for (let d = 0; d < 1200; d += 15) {
-        const px = muzzle.x + muzzle.vx * d;
-        const py = muzzle.y + muzzle.vy * d;
-        if (px < 0 || px >= this.width || py < 0 || py >= this.height) break;
-        
-        // Spawn cyan spark along ray
-        this.particles.spawnExplosionSparks(px, py, '#00ffff', 1);
-      }
+      this.applyLaserImpact(muzzle.x, muzzle.y, endX, endY, weapon.radius);
 
       // Check damage along ray
       const reports: DamageReport[] = [];
@@ -597,12 +577,7 @@ export class Game {
       }
 
       // Show temporary scorecard
-      if (reports.length > 0) {
-        this.onShowScoreboard(reports);
-        this.distributeMatchMoney(reports);
-        this.spawnCombatTextForReports(reports);
-        this.resolveKills(reports);
-      }
+      this.applyCombatReports(reports);
 
       // Transition straight to gravity resolution
       this.state = 'falling';
@@ -773,22 +748,9 @@ export class Game {
       weaponId: missile.weaponId
     });
 
-    if (missile.weaponId === 'gleba') {
-      // Gleba weapon adds terrain!
-      this.terrain.addCircle(missile.x, missile.y, weapon.radius);
-      // Spawn sandy particles
-      this.particles.spawnDebris(missile.x, missile.y, '#e0c068', 25);
-    } else {
-      // Destroys terrain
-      this.terrain.destroyCircle(missile.x, missile.y, weapon.radius);
-      
-      // Spawn dust and fire sparks
-      this.particles.spawnExplosionSparks(missile.x, missile.y, '#ff4500', 30);
-      this.particles.spawnExplosionSparks(missile.x, missile.y, '#ffd700', 20);
-      this.particles.spawnDebris(missile.x, missile.y, '#3b5284', 15);
-      this.particles.spawnShockwave(missile.x, missile.y, weapon.radius * 1.5, '#ff5500');
+    this.applyExplosionImpact(missile.x, missile.y, weapon.radius, missile.weaponId);
 
-      // Apply Damage to vehicles
+    if (missile.weaponId !== 'gleba') {
       const reports = physics.applyExplosionDamage(
         missile.x,
         missile.y,
@@ -801,12 +763,7 @@ export class Game {
         this.shouldTriggerAutoReplay = true;
       }
 
-      if (reports.length > 0) {
-        this.onShowScoreboard(reports);
-        this.distributeMatchMoney(reports);
-        this.spawnCombatTextForReports(reports);
-        this.resolveKills(reports);
-      }
+      this.applyCombatReports(reports);
     }
 
     // Split Cluster bomb on initial impact
@@ -948,14 +905,7 @@ export class Game {
     );
 
     // If anyone was hit, record/reward/log
-    if (chainReports.length > 0) {
-      this.onShowScoreboard(chainReports);
-      this.distributeMatchMoney(chainReports);
-      this.spawnCombatTextForReports(chainReports);
-      
-      // Recurse: resolve kills inside this chain reaction
-      this.resolveKills(chainReports);
-    }
+    this.applyCombatReports(chainReports);
   }
 
   // Handle terrain columns collapsing down and vehicles sliding/falling
@@ -1123,12 +1073,7 @@ export class Game {
         }
       }
 
-      if (reports.length > 0) {
-        this.onShowScoreboard(reports);
-        this.distributeMatchMoney(reports);
-        this.spawnCombatTextForReports(reports);
-        this.resolveKills(reports);
-      }
+      this.applyCombatReports(reports);
 
       if (!anyVehicleMoving) {
         this.isVehiclesFalling = false;
@@ -1350,32 +1295,13 @@ export class Game {
           if (event.type === 'explosion') {
             audio.playExplosion();
             this.camera.shake(event.radius * 0.4);
-            
-            if (event.weaponId === 'gleba') {
-              this.terrain.addCircle(event.x, event.y, event.radius);
-              this.particles.spawnDebris(event.x, event.y, '#e0c068', 12);
-            } else {
-              this.terrain.destroyCircle(event.x, event.y, event.radius);
-              this.particles.spawnExplosionSparks(event.x, event.y, '#ff4500', 15);
-              this.particles.spawnExplosionSparks(event.x, event.y, '#ffd700', 10);
-              this.particles.spawnShockwave(event.x, event.y, event.radius * 1.5, '#ff5500');
-            }
+            this.applyExplosionImpact(event.x, event.y, event.radius, event.weaponId);
           } else if (event.type === 'laser') {
             audio.playLaser();
             this.camera.shake(6);
             const pts = event.points || [];
             if (pts.length >= 2) {
-              this.terrain.drillLine(pts[0].x, pts[0].y, pts[1].x, pts[1].y, event.radius);
-              this.showLaserBeam(pts[0].x, pts[0].y, pts[1].x, pts[1].y);
-              for (let d = 0; d < 1200; d += 30) {
-                const dx = pts[1].x - pts[0].x;
-                const dy = pts[1].y - pts[0].y;
-                const len = Math.sqrt(dx*dx + dy*dy);
-                const px = pts[0].x + (dx/len) * d;
-                const py = pts[0].y + (dy/len) * d;
-                if (px < 0 || px >= this.width || py < 0 || py >= this.height) break;
-                this.particles.spawnExplosionSparks(px, py, '#00ffff', 1);
-              }
+              this.applyLaserImpact(pts[0].x, pts[0].y, pts[1].x, pts[1].y, event.radius);
             }
           }
         }
@@ -1514,9 +1440,43 @@ export class Game {
       this.lightningReplayWorthy = true;
     }
 
+    this.applyCombatReports(reports, false);
+  }
+
+  applyCombatReports(reports: DamageReport[], awardMoney = true) {
+    if (reports.length === 0) return;
     this.onShowScoreboard(reports);
+    if (awardMoney) this.distributeMatchMoney(reports);
     this.spawnCombatTextForReports(reports);
     this.resolveKills(reports);
+  }
+
+  applyExplosionImpact(x: number, y: number, radius: number, weaponId?: string) {
+    if (weaponId === 'gleba') {
+      this.terrain.addCircle(x, y, radius);
+      this.particles.spawnDebris(x, y, '#e0c068', 25);
+      return;
+    }
+
+    this.terrain.destroyCircle(x, y, radius);
+    this.particles.spawnExplosionSparks(x, y, '#ff4500', 30);
+    this.particles.spawnExplosionSparks(x, y, '#ffd700', 20);
+    this.particles.spawnDebris(x, y, '#3b5284', 15);
+    this.particles.spawnShockwave(x, y, radius * 1.5, '#ff5500');
+  }
+
+  applyLaserImpact(x1: number, y1: number, x2: number, y2: number, radius: number) {
+    this.terrain.drillLine(x1, y1, x2, y2, radius);
+    this.showLaserBeam(x1, y1, x2, y2);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    for (let d = 0; d < 1200; d += 15) {
+      const px = x1 + (dx / len) * d;
+      const py = y1 + (dy / len) * d;
+      if (px < 0 || px >= this.width || py < 0 || py >= this.height) break;
+      this.particles.spawnExplosionSparks(px, py, '#00ffff', 1);
+    }
   }
 
   resolveWeatherAndAdvance() {
