@@ -22,35 +22,51 @@ export class PhysicsEngine {
     terrain: Terrain,
     vehicles: Vehicle[]
   ): Vehicle | 'terrain' | null {
-    const mx = Math.round(missile.x);
-    const my = Math.round(missile.y);
+    const startX = missile.prevX;
+    const startY = missile.prevY;
+    const endX = missile.x;
+    const endY = missile.y;
+    const distance = Math.hypot(endX - startX, endY - startY);
+    const steps = Math.max(1, Math.ceil(distance));
 
-    // 1. Check out of bounds (bottom of screen is a collision/disappear)
-    if (my >= terrain.height) {
-      return 'terrain';
-    }
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const sampleX = startX + (endX - startX) * t;
+      const sampleY = startY + (endY - startY) * t;
+      const mx = Math.round(sampleX);
+      const my = Math.round(sampleY);
 
-    // 2. Check vehicle collision (bounding boxes)
-    for (const vehicle of vehicles) {
-      if (vehicle.destroyed || vehicle.id === missile.ownerVehicleId && missile.trail.length < 5) {
-        // Prevent hitting self immediately on launch
-        continue;
+      // Bottom of the map counts as a hit so shells cannot skip the floor.
+      if (my >= terrain.height) {
+        missile.x = sampleX;
+        missile.y = sampleY;
+        return 'terrain';
       }
 
-      const halfW = vehicle.width / 2;
-      const left = vehicle.x - halfW;
-      const right = vehicle.x + halfW;
-      const top = vehicle.y;
-      const bottom = vehicle.y + vehicle.height;
+      for (const vehicle of vehicles) {
+        if (vehicle.destroyed || vehicle.id === missile.ownerVehicleId && missile.trail.length < 5) {
+          // Prevent hitting self immediately on launch
+          continue;
+        }
 
-      if (missile.x >= left && missile.x <= right && missile.y >= top && missile.y <= bottom) {
-        return vehicle;
+        const halfW = vehicle.width / 2;
+        const left = vehicle.x - halfW;
+        const right = vehicle.x + halfW;
+        const top = vehicle.y;
+        const bottom = vehicle.y + vehicle.height;
+
+        if (sampleX >= left && sampleX <= right && sampleY >= top && sampleY <= bottom) {
+          missile.x = sampleX;
+          missile.y = sampleY;
+          return vehicle;
+        }
       }
-    }
 
-    // 3. Check terrain collision
-    if (terrain.isSolid(mx, my)) {
-      return 'terrain';
+      if (terrain.isSolid(mx, my)) {
+        missile.x = sampleX;
+        missile.y = sampleY;
+        return 'terrain';
+      }
     }
 
     return null;

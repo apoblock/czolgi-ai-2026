@@ -79,6 +79,20 @@ export class Terrain {
     return this.height;
   }
 
+  // First solid pixel at or below fromY. Used so vehicles stay on the ground
+  // they are standing on even if dirt is later piled above them.
+  getSupportHeight(x: number, fromY: number): number {
+    if (x < 0 || x >= this.width) return this.height;
+
+    const startY = Math.max(0, Math.floor(fromY));
+    for (let y = startY; y < this.height; y++) {
+      if (this.grid[y * this.width + x] !== 0) {
+        return y;
+      }
+    }
+    return this.height;
+  }
+
   isSolid(x: number, y: number): boolean {
     if (x < 0 || x >= this.width || y < 0 || y >= this.height) return false;
     return this.grid[Math.floor(y) * this.width + Math.floor(x)] !== 0;

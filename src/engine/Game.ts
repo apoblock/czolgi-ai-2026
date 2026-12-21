@@ -35,6 +35,7 @@ export interface SavedGameState {
   terrainGrid: Uint32Array;
   vehicles: { id: string; state: VehicleState }[];
   wind: number;
+  playerWeaponsStock: Record<number, Record<string, number>>;
 }
 
 export interface ReplayFrame {
@@ -122,6 +123,10 @@ export class Game {
     events: ReplayEvent[];
   } | null = null;
 
+  // After lightning, settling should advance the turn without counting a second turn.
+  resolvingWeather: boolean = false;
+  lightningChance: number = 0.1;
+
   // UI update callbacks
   onStateChange: (state: GameState) => void = () => {};
   onUIUpdate: () => void = () => {};
@@ -168,8 +173,7 @@ export class Game {
     this.currentTurnCount = 0;
     this.randomizeWind();
 
-    // Standard inventory reset for players
-    // "those will be limited inventory during the next game only"
+    // Special weapons persist across rounds and are shared by a player's vehicles.
 
     if (this.placementTypeSetting === 'manual') {
       this.generateManualPlacementList();
@@ -232,10 +236,7 @@ export class Game {
       clickX
     );
     
-    // Copy current bought items from player
-    // In our shop, bought items go into players' stock. When round starts, we copy to vehicles.
-    // If a player has multiple vehicles, they share the player's stock of weapons!
-    vehicle.weapons = { ...this.playerWeaponsStock[player.index] };
+    this.bindVehicleWeapons(vehicle);
 
     if (vehicle.type === 'bunker') {
       this.terrain.flatten(vehicle.x, vehicle.width);
@@ -296,13 +297,34 @@ export class Game {
         const id = `p${player.index}v${v}`;
         const vehicle = new Vehicle(id, player.index, player.name, player.color, type, rx);
         
-        vehicle.weapons = { ...this.playerWeaponsStock[player.index] };
+        this.bindVehicleWeapons(vehicle);
         if (type === 'bunker') {
           this.terrain.flatten(vehicle.x, vehicle.width);
         }
         vehicle.snapToTerrain(this.terrain);
         this.vehicles.push(vehicle);
       }
+    }
+  }
+
+  bindVehicleWeapons(vehicle: Vehicle) {
+    vehicle.weapons = this.playerWeaponsStock[vehicle.playerIndex];
+  }
+
+  clonePlayerWeaponsStock(): Record<number, Record<string, number>> {
+    const clone: Record<number, Record<string, number>> = {};
+    for (const [index, stock] of Object.entries(this.playerWeaponsStock)) {
+      clone[Number(index)] = { ...stock };
+    }
+    return clone;
+  }
+
+  restorePlayerWeaponsStock(saved: Record<number, Record<string, number>>) {
+    for (const [index, stock] of Object.entries(saved)) {
+      this.playerWeaponsStock[Number(index)] = { ...stock };
+    }
+    for (const vehicle of this.vehicles) {
+      this.bindVehicleWeapons(vehicle);
     }
   }
 
@@ -350,7 +372,8 @@ export class Game {
     return {
       terrainGrid: this.terrain.cloneGrid(),
       vehicles: this.vehicles.map(v => ({ id: v.id, state: v.getState() })),
-      wind: this.wind
+      wind: this.wind,
+      playerWeaponsStock: this.clonePlayerWeaponsStock()
     };
   }
 
@@ -358,10 +381,14 @@ export class Game {
   restoreState(saved: SavedGameState) {
     this.terrain.restoreGrid(saved.terrainGrid);
     this.wind = saved.wind;
+    if (saved.playerWeaponsStock) {
+      this.restorePlayerWeaponsStock(saved.playerWeaponsStock);
+    }
     for (const vehicleData of saved.vehicles) {
       const v = this.vehicles.find(x => x.id === vehicleData.id);
       if (v) {
         v.restoreState(vehicleData.state);
+        this.bindVehicleWeapons(v);
       }
     }
   }
@@ -371,7 +398,8 @@ export class Game {
     if (this.state !== 'play' || !this.activeVehicle) return;
 
     // Check weapon inventory
-    if (this.activeVehicle.weapons[weaponId] <= 0) return;
+    const stock = this.playerWeaponsStock[this.activeVehicle.playerIndex];
+    if (!stock || stock[weaponId] <= 0) return;
 
     // Save pre-shot state
     this.preShotState = this.saveState();
@@ -381,12 +409,11 @@ export class Game {
     this.recordedEvents = [];
     this.shouldTriggerAutoReplay = false;
     this.isReplaySkipRequested = false;
+    this.resolvingWeather = false;
 
-    // Decrement inventory
+    // Decrement the shared player stock once
     if (weaponId !== 'default') {
-      this.activeVehicle.weapons[weaponId]--;
-      // Also decrement from player stock
-      this.playerWeaponsStock[this.activeVehicle.playerIndex][weaponId]--;
+      stock[weaponId]--;
     }
 
     const weapon = WEAPONS[weaponId];
@@ -458,7 +485,6 @@ export class Game {
       // Show temporary scorecard
       if (reports.length > 0) {
         this.onShowScoreboard(reports);
-        // Distribute score money
         this.distributeMatchMoney(reports);
         this.spawnCombatTextForReports(reports);
         this.resolveKills(reports);
@@ -838,8 +864,20 @@ export class Game {
         // Force updating ground angle to make sure we detect steep slopes after terrain collapses/explosions
         vehicle.updateGroundAngle(this.terrain);
 
-        // Snapping target position
-        const targetY = this.terrain.getTerrainHeight(Math.round(vehicle.x)) - vehicle.height;
+        // Rest on the ground under the hull so piled dirt can bury the vehicle.
+        const halfW = Math.floor(vehicle.width / 2);
+        const fromY = vehicle.y + vehicle.height;
+        let supportTotal = 0;
+        let supportCount = 0;
+        for (let dx = -halfW; dx <= halfW; dx++) {
+          const tx = Math.round(vehicle.x + dx);
+          if (tx >= 0 && tx < this.terrain.width) {
+            supportTotal += this.terrain.getSupportHeight(tx, fromY);
+            supportCount++;
+          }
+        }
+        const supportY = supportCount > 0 ? supportTotal / supportCount : this.terrain.height;
+        const targetY = supportY - vehicle.height;
         const currentY = vehicle.y;
         const dy = targetY - currentY;
 
@@ -983,7 +1021,7 @@ export class Game {
         if (this.shouldTriggerAutoReplay) {
           this.startReplayPlayback();
         } else {
-          this.finalizeTurn();
+          this.finishSettling();
         }
       }
     }
@@ -999,7 +1037,7 @@ export class Game {
   // Playback dynamic recorded frames
   startReplayPlayback() {
     if (!this.preShotState) {
-      this.finalizeTurn();
+      this.finishSettling();
       return;
     }
 
@@ -1144,8 +1182,46 @@ export class Game {
       this.onStateChange(this.state);
       this.onUIUpdate();
     } else {
-      this.finalizeTurn();
+      this.finishSettling();
     }
+  }
+
+  finishSettling() {
+    if (this.resolvingWeather) {
+      this.resolveWeatherAndAdvance();
+      return;
+    }
+    this.finalizeTurn();
+  }
+
+  applyLightningDamage(reports: DamageReport[]) {
+    if (reports.length === 0) return;
+
+    this.onShowScoreboard(reports);
+    this.spawnCombatTextForReports(reports);
+    this.resolveKills(reports);
+  }
+
+  resolveWeatherAndAdvance() {
+    this.resolvingWeather = false;
+
+    const survivingPlayers = new Set(
+      this.vehicles
+        .filter(v => !v.destroyed)
+        .map(v => v.playerIndex)
+    );
+
+    if (survivingPlayers.size <= 1) {
+      this.finalizeRound(survivingPlayers);
+      return;
+    }
+
+    if (this.maxTurnsSetting > 0 && this.currentTurnCount >= this.maxTurnsSetting) {
+      this.finalizeRound(new Set());
+      return;
+    }
+
+    this.advanceToNextTurn();
   }
 
   // Move to next player / evaluate round complete
@@ -1173,22 +1249,17 @@ export class Game {
       return;
     }
 
-    // 3. Lightning strike roll (35% chance)
-    const rollLightning = Math.random() < 0.35;
+    // 3. Occasional lightning. It is weather, not another player turn.
+    const rollLightning = Math.random() < this.lightningChance;
     if (rollLightning) {
       this.state = 'lightning';
       this.lightningTimer = 0;
+      this.resolvingWeather = true;
       audio.playLightning();
 
       const { points, reports } = physics.triggerLightning(this.terrain, this.vehicles);
       this.lightningPoints = points;
-
-      if (reports.length > 0) {
-        this.onShowScoreboard(reports);
-        this.distributeMatchMoney(reports);
-        this.spawnCombatTextForReports(reports);
-        this.resolveKills(reports);
-      }
+      this.applyLightningDamage(reports);
       this.onStateChange(this.state);
     } else {
       // Advance normally
@@ -1251,10 +1322,14 @@ export class Game {
       winner.wins++;
     }
 
-    // Save current player inventory configs for next game
-    // Initialize shop UI
-    this.state = 'shop';
     this.camera.focusOn(this.width / 2, this.height / 2, 1.0);
+
+    if (this.currentRound >= this.totalRoundsSetting) {
+      this.state = 'match-over';
+    } else {
+      this.state = 'shop';
+    }
+
     this.onStateChange(this.state);
     this.onUIUpdate();
   }

@@ -95,8 +95,9 @@ export class Vehicle {
     const x1 = this.x - halfW;
     const x2 = this.x + halfW;
 
-    const y1 = terrain.getTerrainHeight(Math.round(x1));
-    const y2 = terrain.getTerrainHeight(Math.round(x2));
+    const fromY = this.y + this.height;
+    const y1 = terrain.getSupportHeight(Math.round(x1), fromY);
+    const y2 = terrain.getSupportHeight(Math.round(x2), fromY);
 
     const dy = y2 - y1;
     const dx = this.width;
@@ -108,15 +109,16 @@ export class Vehicle {
 
   // Position the vehicle flat on top of the terrain at its current x-coordinate
   snapToTerrain(terrain: Terrain) {
-    // Find average terrain height across the width of the vehicle
+    // Rest on the ground under the hull, not on dirt piled above the vehicle.
     const halfW = Math.floor(this.width / 2);
+    const fromY = this.y + this.height;
     let totalY = 0;
     let count = 0;
     
     for (let dx = -halfW; dx <= halfW; dx++) {
       const tx = Math.round(this.x + dx);
       if (tx >= 0 && tx < terrain.width) {
-        totalY += terrain.getTerrainHeight(tx);
+        totalY += terrain.getSupportHeight(tx, fromY);
         count++;
       }
     }
@@ -141,8 +143,9 @@ export class Vehicle {
     if (targetX < this.width / 2 || targetX > terrain.width - this.width / 2) return false;
 
     // Check slope: height difference between target and current position
-    const currentH = terrain.getTerrainHeight(Math.round(this.x));
-    const targetH = terrain.getTerrainHeight(Math.round(targetX));
+    const fromY = this.y + this.height;
+    const currentH = terrain.getSupportHeight(Math.round(this.x), fromY);
+    const targetH = terrain.getSupportHeight(Math.round(targetX), fromY);
     const dy = targetH - currentH;
 
     // Slope limit: slope <= 45 degrees.
@@ -155,8 +158,8 @@ export class Vehicle {
     const halfW = Math.floor(this.width / 2);
     const tx1 = targetX - halfW;
     const tx2 = targetX + halfW;
-    const ty1 = terrain.getTerrainHeight(Math.round(tx1));
-    const ty2 = terrain.getTerrainHeight(Math.round(tx2));
+    const ty1 = terrain.getSupportHeight(Math.round(tx1), fromY);
+    const ty2 = terrain.getSupportHeight(Math.round(tx2), fromY);
     const tAngleRad = Math.atan2(ty2 - ty1, this.width);
     const tAngleDeg = (tAngleRad * 180) / Math.PI;
     if (Math.abs(tAngleDeg) > 45) {

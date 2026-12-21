@@ -64,6 +64,8 @@ export class ActiveMissile {
   id: string;
   x: number;
   y: number;
+  prevX: number;
+  prevY: number;
   vx: number; // velocity x
   vy: number; // velocity y
   weaponId: string;
@@ -85,6 +87,8 @@ export class ActiveMissile {
     this.id = Math.random().toString(36).substring(2, 9);
     this.x = x;
     this.y = y;
+    this.prevX = x;
+    this.prevY = y;
     this.vx = vx;
     this.vy = vy;
     this.weaponId = weaponId;
@@ -103,6 +107,8 @@ export class ActiveMissile {
     terrainHeight: number
   ): boolean {
     // Save previous position
+    this.prevX = this.x;
+    this.prevY = this.y;
     this.trail.push({ x: this.x, y: this.y });
     if (this.trail.length > 200) {
       this.trail.shift();
